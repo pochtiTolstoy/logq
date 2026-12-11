@@ -10,83 +10,42 @@
 make
 ```
 
-## Сценарий работы LogQ
+## Быстрый старт
 
-### Сводка и поиск
-
-Используем 26 сервисных логов OpenStack CI из `build/openstack-logs`, всего 179,42 MiB. Смотрим сводку, затем первые две строки с `ERROR` и полный счётчик совпадений.
+Эти команды работают с примером из репозитория сразу после сборки.
 
 ```sh
-./build/logq --overview build/openstack-logs --all --workers=4
-./build/logq --grep -n --max-matches 2 --workers=4 ERROR build/openstack-logs
-```
-
-### Диагностика OpenStack CI
-
-Один YAML-профиль разбирает три сохранённых запуска. Первый остановился на этапе DevStack, второй завершился таймаутом SSH в Tempest, третий прошёл успешно.
-
-```sh
-./build/logq --diagnose --config examples/diagnose/openstack-tempest.yaml \
-  --workers=4 build/diagnose/tempest-5b242eff
-
-./build/logq --diagnose --config examples/diagnose/openstack-tempest.yaml \
-  --workers=4 build/diagnose/tempest-ee3cb9bc
-
-./build/logq --diagnose --config examples/diagnose/openstack-tempest.yaml \
-  --workers=4 build/diagnose/tempest-success
-```
-
-Тот же сбой DevStack можно разобрать прямо из архива.
-
-```sh
-./build/logq --diagnose --config examples/diagnose/openstack-tempest.yaml \
-  --workers=4 --timings build/diagnose/tempest-5b242eff.tar.gz
-```
-
-### Замеры с Hyperfine
-
-Для замеров нужен `hyperfine` (`sudo apt install hyperfine` на Ubuntu). Сначала сравниваем `overview` на одном и четырёх воркерах. Затем сравниваем подсчёт строк с `ERROR` в LogQ и GNU `grep` на тех же файлах.
-
-```sh
-hyperfine --warmup 2 --runs 10 --shell=none --output=pipe \
-  './build/logq --overview build/openstack-logs --all --workers=1' \
-  './build/logq --overview build/openstack-logs --all --workers=4'
-
-hyperfine --warmup 2 --runs 10 --shell=sh --output=pipe \
-  'grep -FHc ERROR build/openstack-logs/screen-*.txt' \
-  './build/logq --grep -c --workers=4 ERROR build/openstack-logs'
-```
-
-В `Time (mean ± σ)` видно среднее время полной команды. В `Summary` видно, во сколько раз различаются времена. `--output=pipe` позволяет GNU `grep` выполнить полный поиск с подсчётом.
-
-## Свои логи
-
-Любая из трёх команд принимает каталог или архив `.tar.gz`. LogQ рекурсивно обходит обычные файлы каталога и выводит пути относительно его корня. Для повторных запросов можно использовать уже распакованный каталог.
-
-```sh
-./build/logq --overview ./logs --all --workers=4
-./build/logq --grep -n --workers 4 ERROR ./logs
-./build/logq --grep -c ERROR ./logs
-```
-
-Все три команды принимают `--workers N` и `--workers=N`. По умолчанию число воркеров берётся из `GOMAXPROCS`. `--workers 1` включает последовательную обработку.
-
-Для диагностики логов OpenStack CI используй профиль DevStack и Tempest. Пути в профиле считаются от корня входных логов. `--timings` показывает время поиска отдельно от подготовки входа.
-
-```sh
-./build/logq --diagnose --config examples/diagnose/openstack-tempest.yaml \
-  --workers 4 --timings /path/to/zuul-logs
-```
-
-[Отчёт проекта](report.pdf) · [Презентация](presentation.pdf)
-
-Для прогона на архиве из репозитория доступны те же команды.
-
-```sh
+./build/logq --help
 ./build/logq --overview res/archive_cpp2.tar.gz --all
 ./build/logq --grep -n --max-matches 3 'ERROR|WARN' res/archive_cpp2.tar.gz
 ./build/logq --diagnose --config examples/diagnose/sample-archive.yaml res/archive_cpp2.tar.gz
 ```
+
+## Свои логи
+
+`overview` показывает размеры, число строк, ошибки и предупреждения по файлам. `grep` ищет буквальные подстроки. `diagnose` применяет правила из YAML и прикладывает найденные строки к отчёту.
+
+Все три команды принимают каталог или архив `.tar.gz` и поддерживают `--workers N` и `--workers=N`. По умолчанию число воркеров берётся из `GOMAXPROCS`. `--workers 1` включает последовательную обработку.
+
+```sh
+./build/logq --overview ./logs --all --workers=4
+./build/logq --grep -n --workers 4 ERROR ./logs
+./build/logq --diagnose --config ./profile.yaml --workers=4 --timings ./logs
+```
+
+Для диагностики укажи пути к файлам относительно корня входных логов. Пример профиля с источниками, сигналами и правилами есть в [sample-archive.yaml](examples/diagnose/sample-archive.yaml). `--timings` отдельно показывает время поиска.
+
+### Замеры с Hyperfine
+
+Подставь путь к каталогу со своими логами. Hyperfine покажет среднее время полной команды с одним и четырьмя воркерами.
+
+```sh
+hyperfine --warmup 2 --runs 10 --shell=none --output=pipe \
+  './build/logq --overview ./logs --all --workers=1' \
+  './build/logq --overview ./logs --all --workers=4'
+```
+
+В [отчёте](report.pdf) и [презентации](presentation.pdf) описаны исходные эксперименты учебного проекта.
 
 ## Тесты
 
@@ -195,92 +154,23 @@ tty
 make overview-api-demo-debug GDB='gdb -tui -ex "set inferior-tty /dev/pts/7"'
 ```
 
-## Как мы работаем
+## Как внести изменения
 
-Задачи ведём на доске [Projects](https://github.com/orgs/logq-team/projects/1). Любая работа начинается с issue, а любой код попадает в `main` только через PR.
+Задачи ведём в [Issues](https://github.com/pochtiTolstoy/logq/issues). Для работы над задачей создай ветку от актуального `main` в этом форке.
 
-### Первый запуск
-
-1. Добавь SSH-ключ в GitHub: **Settings → SSH and GPG keys**.
-2. Склонируй репо и включи хук для коммитов:
-   ```bash
-   git clone git@github.com:logq-team/logq.git
-   cd logq
-   make hooks
-   ```
-
-### Цикл работы над задачей
-
-Карточка задачи проходит по доске путь `Backlog → Todo → In Progress → In Review → Done`. Часть переходов происходит автоматически, они отмечены ниже.
-
-#### 1. Создать или взять задачу
-
-- **Новая задача:** **Issues → New issue → Задача**. Заполни, что нужно сделать и как понять, что готово. Справа поставь метку `area:*` и milestone `Week N`. Карточка сама появится на доске в **Backlog** *(авто)*.
-- **Задача должна быть небольшой**, на 1–2 дня работы. Если больше, разбей на несколько.
-- **Взять задачу:** поставь себя в **Assignees** и перетащи карточку в **In Progress**. Так остальные видят, что ей уже занимаются.
-
-#### 2. Создать ветку
-
-В issue справа: **Development → Create a branch → Create branch**. GitHub создаст ветку `<номер>-<название>`, например `12-mmap-reader`, и сразу привяжет её к задаче. Затем у себя:
-
-```bash
-git switch main && git pull           # начинаем со свежего main
-git fetch origin
-git switch 12-mmap-reader
+```sh
+git switch main
+git pull --ff-only origin main
+git switch -c docs/update-readme
 ```
 
-Одна задача — одна ветка. Не смешивай в ветке работу по разным задачам.
+1. Перед открытием PR запусти `make` и `make test`.
+2. Открой pull request в `main` репозитория `pochtiTolstoy/logq`. Кратко опиши изменения и как их проверял. Если PR закрывает задачу, добавь в описание `Closes #<номер>`.
 
-#### 3. Писать код и коммитить
+Когда в форке включён GitHub Actions, CI собирает проект и запускает тесты для PR и при обновлении `main`.
 
-Формат сообщения: `<область>: <что сделано> (#<номер задачи>)`.
+В сообщениях коммитов указывай область и суть изменения, например `docs: update the quickstart`. Номер связанной задачи можно добавить в конце. Если хочешь проверять наличие номера автоматически, установи локальный хук командой `make hooks`.
 
-```bash
-git add src/engine/reader.cpp
-git commit -m "cpp: mmap file reader (#12)"
-git push -u origin 12-mmap-reader     # при первом пуше ветки; дальше просто git push
-```
+## Лицензия
 
-- **Номер обязателен.** Без `#номер` хук не пропустит коммит. По номеру коммит появится в истории задачи.
-- **Область:** `cpp`, `go`, `bench`, `docs`, `ci`, `chore`.
-- **Пушить можно часто**, хоть после каждого коммита. Пока нет PR, это никому не мешает, зато работа сохранена на сервере.
-
-#### 4. Открыть pull request
-
-Когда задача готова к слиянию, на странице репо нажми **Compare & pull request** (или **Pull requests → New**).
-
-- **Заголовок** — в том же формате, что и коммит, с номером задачи: `cpp: mmap file reader (#12)`. При мерже он станет сообщением коммита в `main`, и ссылка на задачу останется в истории.
-- **Описание** подставится из шаблона. Обязательно оставь `Closes #12`: так PR привяжется к задаче, а карточка уедет в **In Review** *(авто)*. Кратко напиши, что сделано и как проверить.
-- **Projects, Labels, Milestone** на PR не заполняй: это всё ставится на задаче, а PR связан с ней через `Closes #12`.
-- Не открывай PR в самом начале работы, иначе карточка сразу уедет в In Review. Если нужно показать незаконченное, открой **Draft pull request**.
-
-#### 5. Дождаться CI
-
-CI запускается на каждом пуше в PR и выполняет `make` и `make test`. Результат проверок отображается внизу PR.
-
-- **Проверка не прошла:** нажми **Details** рядом с проверкой и посмотри лог. Почини, закоммить и запушь, CI перезапустится сам.
-- **Конфликт с `main`** (кто-то успел изменить те же файлы): нажми **Update branch** в PR или сделай у себя `git pull origin main`, разреши конфликты и запушь.
-
-#### 6. Мерж и уборка
-
-Когда все проверки CI прошли, автор PR нажимает **Squash and merge**. Все коммиты ветки сольются в `main` одним коммитом. Дальше автоматически:
-
-- задача закроется, карточка уедет в **Done**;
-- ветка удалится на GitHub.
-
-Локально переключись на свежий `main` и удали старую ветку:
-
-```bash
-git switch main && git pull
-git branch -D 12-mmap-reader
-```
-
-### Правила
-
-- В `main` напрямую не пушим, только через PR.
-- PR не мержится, пока CI (`make` и `make test`) не зелёный.
-- Метки: `area:cpp`, `area:go`, `area:benchmark`, `area:report`, `bug`, `experiment`.
-- Milestone `Week N` — к какой неделе задача должна быть готова.
-- Перед новой задачей обновляй `main`: `git switch main && git pull`.
-- На доске только задачи, PR туда не добавляем.
-- Задачу с открытым PR руками не закрываем, она закроется сама при мерже.
+Код проекта распространяется по [лицензии MIT](LICENSE).
