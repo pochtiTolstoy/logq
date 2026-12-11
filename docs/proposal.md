@@ -1,23 +1,24 @@
-# logq — параллельный анализатор логов
+# LogQ: Parallel log analysis
 
-> **Статус:** черновик, ждёт результатов PoC (#6). Решение о теме принимаем в #7.
-> Исходный документ: [proposal-original.pdf](proposal-original.pdf).
+> **Historical proposal.** This draft predates the implementation. Its commands, APIs, and timings illustrate the original plan. The PoC and topic decision were tracked in issues #6 and #7 of the team repository.
+>
+> Original document in Russian: [proposal-original.pdf](proposal-original.pdf).
 
-## Идея
+## Idea
 
-`logq` — консольная утилита для Linux. Она ищет и считает статистику по целой папке логов, используя все ядра процессора. Направляешь её на скачанный архив с конвейера и за секунды видишь, в каких файлах ошибки и что именно сломалось.
+`logq` is a Linux CLI that searches and summarizes a directory of logs across CPU cores. Point it at a downloaded pipeline artifact to identify the files with errors and investigate what failed.
 
-**Проблема.** После падения пайплайна скачиваешь архив с сотней логов: мелкие файлы шагов и пара огромных на гигабайты. Дальше вслепую идут `grep -r`, `zcat | grep`, `sort | uniq -c`. При этом один большой файл `grep` читает в одном потоке, а остальные ядра простаивают.
+**Problem.** A failed pipeline can produce hundreds of logs, including small step logs and several files measured in gigabytes. Investigation often starts with `grep -r`, `zcat | grep`, and `sort | uniq -c`. When a single file dominates the input, a single-threaded search leaves the other cores idle.
 
-**Решение.** Один инструмент, который сам обходит папку и архивы, режет большие файлы на куски, сканирует всё параллельно и сразу показывает, куда смотреть.
+**Proposed solution.** Use one tool to walk directories and archives, split large files, scan them in parallel, and surface the files worth opening first.
 
-## Как это выглядит
+## Example scenarios
 
-Вывод ниже — иллюстрация замысла, а не реальные замеры.
+These examples illustrate the proposal. Their timings are illustrative.
 
-**1. Обзор: куда смотреть**
+**1. Overview of an archive**
 
-```
+```text
 $ logq build-4812.tar.gz --overview
 scanned 137 files, 6.4 GB in 3.1 s (8 threads, 2.1 GB/s)
 
@@ -29,11 +30,11 @@ build/compile.log               12 MB   140K       0      3   09:58:40  10:01:50
 ... 133 more files without errors (--all to show)
 ```
 
-Самые подозрительные файлы — сверху.
+Files with the most suspicious log activity appear first.
 
-**2. Поиск по всей папке, как `grep -r`, но на всех ядрах**
+**2. Parallel search across a directory**
 
-```
+```text
 $ logq ./build-4812/ --grep 'Exception|timeout' -C 1 --since 11:30
 services/payments.log
   17: 11:42:07 WARN retrying charge id=8812
@@ -46,9 +47,9 @@ integration-tests/runner.log
 2 files, 58 matches, 1.2 s
 ```
 
-**3. Агрегация: самые частые ошибки**
+**3. Most frequent errors**
 
-```
+```text
 $ logq ./build-4812/ --level ERROR --group-by message --top 5
 COUNT  MESSAGE
   201  TimeoutException: db pool exhausted after <N> ms
@@ -58,132 +59,130 @@ COUNT  MESSAGE
    12  retry budget exceeded
 ```
 
-**4. Сравнение с привычными инструментами**
+**4. Comparison with existing tools**
 
+```sh
+hyperfine 'grep -rc ERROR ./build-4812/' 'logq ./build-4812/ --grep ERROR --count -j 8'
 ```
-$ hyperfine 'grep -rc ERROR ./build-4812/' 'logq ./build-4812/ --grep ERROR --count -j 8'
-```
 
-## Почему это задача про параллелизм
+## Why the work can run in parallel
 
-Вся тяжёлая работа — сканирование байтов, regex, разбор полей, подсчёт — нагружает CPU и делится между ядрами. Мы не просто асинхронно ждём I/O, а реально загружаем все ядра.
+Scanning bytes, matching regular expressions, parsing fields, and counting results are CPU work that can be split among cores. The proposed design uses parallel computation alongside asynchronous input handling.
 
-**Два уровня параллелизма:**
+**Two levels of parallelism**
 
-- **Между файлами:** разные файлы обрабатываются одновременно.
-- **Внутри файла:** большой файл отображается в память (`mmap`) и режется на куски по 16–64 МБ. Границы кусков сдвигаются до ближайшего `\n`, и куски сканируются разными потоками.
+- **Across files.** Process different files concurrently.
+- **Within a file.** Map a large file with `mmap` and divide it into chunks of 16 to 64 MB. Move the chunk boundaries to the nearest newline and scan different chunks on different threads.
 
-**Главная сложность — балансировка.** В типичной папке сто файлов по 10 КБ и один на 4 ГБ. Если раздать «по файлу на поток», все потоки быстро закончат мелочь, а один будет долго жевать гигант. Решение: единая очередь задач вида «файл + диапазон байт» и work-stealing.
+**Load balancing.** A directory might contain a hundred files of 10 KB each and a single 4 GB file. With one file per task, most workers finish their small files quickly while one continues scanning the largest file. The proposed scheduler uses a shared set of file and byte-range tasks with work stealing.
 
-**Без блокировок в горячем цикле.** У каждого потока свои счётчики и хеш-таблицы, слияние один раз в конце.
+**Aggregation.** Each thread keeps its own counters and hash tables. A final merge combines them after scanning.
 
-**Упорядоченный вывод.** Совпадения в grep-режиме печатаются в исходном порядке, хотя потоки финишируют в разное время. Каждый кусок копит свой буфер, а вывод идёт по номерам кусков.
+**Output order.** Search results follow the original order even when tasks finish at different times. Each chunk buffers its own matches, and the engine emits them in chunk order.
 
-**Известные ограничения** (тоже пойдут в отчёт):
+**Limitations to investigate**
 
-- Простой поиск подстроки упрётся в пропускную способность памяти уже на 4–6 потоках, а тяжёлый regex масштабируется почти линейно.
-- Один `.gz`-файл распаковывается только последовательно, поэтому сжатые файлы параллелятся лишь между собой.
-- На холодном page cache всё упирается в диск, на прогретом — в CPU.
+- Literal substring scanning may reach memory bandwidth limits at around four to six threads. A more expensive regular expression might scale further.
+- Decompression of one `.gz` file is sequential in the proposed design. Different compressed files can be decompressed concurrently.
+- Reads with a cold page cache can be limited by disk throughput. With a warm cache, computation can become the bottleneck.
 
-## Архитектура
+## Architecture
 
-Go-часть отвечает за всё, что связано с файлами и пользователем, C++-движок — за параллельное сканирование. Части общаются через cgo.
+Go handles the CLI and input preparation. The C++ engine handles parallel scanning. The two parts communicate through cgo.
 
-![Архитектура logq: Go-обвязка и C++-движок](architecture.png)
+![LogQ architecture showing the Go wrapper and C++ engine](architecture.png)
 
-Go отдаёт движку сразу пачку файлов одним вызовом. Так C++ сам балансирует куски между потоками, а накладные расходы cgo (~100 нс на вызов) не играют роли.
+Go passes a batch of files in one call. This lets C++ distribute chunks across threads and amortizes the estimated cgo overhead of about 100 ns per call.
 
-### Интерфейс Go ↔ C++ (черновик)
+### Proposed Go and C++ interface
 
-Его согласуем первым делом, от него зависят обе части.
+Both components depend on the result format and function signatures, so the original plan called for settling them first.
 
 ```c
-// logq_engine.h — граница между Go и C++
+// logq_engine.h defines the interface between Go and C++
 typedef struct {
-    const char* pattern;        // подстрока или regex
+    const char* pattern;        // Literal substring or regular expression
     int          is_regex;
-    int64_t      since_ts;      // 0 = без фильтра по времени
+    int64_t      since_ts;      // 0 disables the lower time bound
     int64_t      until_ts;
     int          context_lines; // -C N
-    int          threads;       // 0 = все ядра
+    int          threads;       // 0 selects all cores
 } lq_query;
 
-typedef struct lq_result lq_result; // совпадения + счётчики по каждому файлу
+typedef struct lq_result lq_result; // Matches and per-file counts
 
-// обычные файлы: движок сам делает mmap и нарезку
+// Map and split regular files in the engine
 lq_result* lq_scan_files(const char** paths, int n, const lq_query* q);
-// уже распакованный Go буфер (.gz, файл из архива)
+// Scan data already decompressed by Go
 lq_result* lq_scan_buffer(const char* name, const char* data, size_t len,
                           const lq_query* q);
 void       lq_result_free(lq_result* r);
 ```
 
-На стороне Go:
+On the Go side:
 
 ```go
 res := C.lq_scan_files(cPaths, C.int(len(paths)), &q)
 defer C.lq_result_free(res)
-printOverview(res) // сортировка файлов по числу ошибок и вывод
+printOverview(res) // Sort files by error count and print the overview
 ```
 
-### Компоненты
+### Components
 
-| | Go — обвязка | C++ — движок |
+| Area | Go wrapper | C++ engine |
 |---|---|---|
-| **Файлы** | обход папки на goroutines, пропуск бинарников, распознавание `.gz` / `.tar.gz` / `.zip` | `mmap` обычных файлов, нарезка по границам строк |
-| **Параллелизм** | параллельная распаковка разных архивов и `.gz` на goroutines | пул потоков, общая очередь задач, work-stealing |
-| **Логика** | CLI и разбор запроса (`--grep`, `--since`, `--group-by`) | фильтры (подстрока, regex, диапазон времени), счётчики уровней, group-by, top-N |
-| **Вывод** | `--overview` с сортировкой по «подозрительности», таблицы, JSON, цвет | упорядоченные совпадения, контекст `-C N` с учётом стыков кусков |
-| **Бонус** | `--follow` как `tail -f`, сравнительная Go-версия сканера | SIMD-поиск, шардированная хеш-таблица для group-by |
+| Input | Directory traversal with goroutines, binary file detection, and support for `.gz`, `.tar.gz`, and `.zip` | Map regular files with `mmap` and split them at line boundaries |
+| Parallelism | Decompress different archives and `.gz` files in parallel with goroutines | Thread pool, shared tasks, and work stealing |
+| Query | Parse CLI options such as `--grep`, `--since`, and `--group-by` | Filter by substring, regular expression, or time range, count log levels, group results, and compute top-N summaries |
+| Output | Ranked `--overview` results, tables, JSON, and color | Ordered matches and `-C N` context across chunk boundaries |
+| Optional extensions | A `--follow` mode like `tail -f` and a pure Go scanner | SIMD search and sharded hash tables for grouping |
 
-Бонус для отчёта: если сделать такой же сканер на чистом Go, можно сравнить масштабирование goroutines и потоков C++ на одной задаче.
+A pure Go scanner would also make it possible to measure how goroutines and C++ threads scale on the same workload.
 
-## Объём
+## Proposed scope
 
-**MVP:**
+Initial implementation:
 
-- интерфейс Go ↔ C++ и формат результата;
-- C++: однопоточный скан через `mmap`, поиск подстроки, подсчёт ERROR/WARN;
-- C++: нарезка на куски, пул потоков, общая очередь задач;
-- Go: обход папки, CLI, вызов движка через cgo, вывод совпадений по файлам;
-- Go: режим `--overview` с сортировкой файлов по числу ошибок;
-- C++: упорядоченный вывод и `--group-by`;
-- генератор тестовой папки: сотня мелких логов и пара больших файлов;
-- бенчмарки и графики.
+- A shared Go and C++ interface and result format.
+- Single-threaded C++ scanning with `mmap`, substring matching, and ERROR/WARN counts.
+- Chunking, a thread pool, and a shared task scheduler in C++.
+- Directory traversal, CLI parsing, cgo calls, and per-file output in Go.
+- A Go `--overview` mode that sorts files by error count.
+- Ordered output and `--group-by` in C++.
+- A fixture generator that produces many small logs and a few large ones.
+- Benchmarks and charts.
 
-**Если останется время:** `.gz` и `.tar.gz`, контекст `-C N`, фильтр `--since/--until` через бинарный поиск по времени, общая хронология по всем файлам, `--follow`.
+If time permits: `.gz` and `.tar.gz` input, `-C N` context, `--since/--until` filtering through a binary search on timestamps, a combined timeline, and `--follow`.
 
-## Как проект закрывает требования курса
+## Course requirements
 
-| Требование | Чем закрываем |
+| Requirement | Proposed approach |
 |---|---|
-| Описание задачи, входных и выходных данных, алгоритма | этот документ; вход — папка/архив логов и запрос, выход — совпадения, счётчики, агрегаты |
-| Последовательная версия | движок с `threads = 1`: тот же код, один поток |
-| Параллельная версия | пул потоков, нарезка файлов, work-stealing |
-| Проверка корректности | сравнение вывода параллельной и последовательной версий, сверка с `grep -c` |
-| Влияние размера задачи и числа потоков | замеры на разных объёмах данных и на 1, 2, 4, 8… потоках |
-| Speedup и efficiency | `Speedup = T_seq / T_par`, `Efficiency = Speedup / P` |
-| Анализ: почему ускорение не идеальное, узкие места | упор в память против упора в CPU, закон Амдала, балансировка, page cache |
+| Describe the problem, inputs, outputs, and algorithm | Accept a directory or archive and a query. Return matches, counts, and summaries |
+| Sequential version | Run the engine with `threads = 1` |
+| Parallel version | Use a thread pool, split large files, and distribute work with work stealing |
+| Correctness | Compare sequential and parallel output, then check counts against `grep -c` |
+| Effect of input size and thread count | Measure several input sizes and run with 1, 2, 4, 8, and more threads |
+| Speedup and efficiency | `Speedup = T_seq / T_par`, `Efficiency = Speedup / P` |
+| Analysis and bottlenecks | Examine memory bandwidth, CPU work, Amdahl's law, load balancing, and the page cache |
 
-## Что покажем в отчёте
+## Planned experiments
 
-1. **Масштабирование:** время и ускорение на 1, 2, 4, 8… потоках, сравнение с законом Амдала.
-2. **Три стратегии балансировки** на «перекошенной» папке: файл на поток → файлы + нарезка больших → то же с work-stealing.
-3. **Упор в память против упора в CPU:** поиск подстроки выходит на плато, тяжёлый regex масштабируется дальше.
-4. **Thread-local против общей хеш-таблицы с мьютексом** для `--group-by`: наглядный эффект contention.
-5. **Холодный и прогретый page cache** (`echo 3 > /proc/sys/vm/drop_caches`): где узкое место — диск или процессор.
-6. **Сравнение с `grep -r`, `rg`, `awk`** через `hyperfine` на одних и тех же данных.
-7. **Бонус:** привязка потоков к ядрам (`taskset`) и счётчики `perf stat` (cache misses, миграции потоков).
+1. Measure runtime and speedup with 1, 2, 4, 8, and more threads, then compare the results with Amdahl's law.
+2. On inputs with uneven file sizes, compare one task per file, files plus ranges, and the same ranges with work stealing.
+3. Compare memory-bound substring search with a more CPU-intensive regular expression.
+4. For `--group-by`, compare thread-local hash tables with a shared table protected by a mutex.
+5. Compare cold and warm page caches (`echo 3 > /proc/sys/vm/drop_caches` in the original benchmark plan).
+6. Benchmark against `grep -r`, `rg`, and `awk` on the same data with `hyperfine`.
+7. Optionally test CPU affinity with `taskset` and measure cache misses and thread migrations with `perf stat`.
 
-## Риски и открытые вопросы
+## Open questions for the PoC
 
-Их проверяет PoC (#6):
+- **Scaling on our hardware.** On a four-core laptop, the proposal estimated a ceiling of around 3 to 3.5 times speedup for memory scanning, with limited gains from hyper-threading.
+- **Page cache capacity.** If the inputs exceed available RAM, disk throughput may dominate and leave speedup close to one.
+- **Substring search plateau.** If simple matching saturates early, measure more CPU-intensive operations such as regular expressions, parsing, and grouping.
+- **Benchmark hardware.** Decide whether a faster machine is needed alongside the laptop.
 
-- **Масштабируется ли скан на нашем железе.** На 4-ядерном ноутбуке реалистичный потолок примерно ×3–3.5, а не ×8. HT для скана памяти почти ничего не добавляет.
-- **Влезают ли данные в page cache.** Если тестовые файлы больше свободной RAM, мы мерим диск, а не CPU, и speedup будет около ×1.
-- **Где плато у поиска подстроки.** Если оно наступает слишком рано, упор в отчёте нужно делать на CPU-тяжёлые режимы: regex, парсинг, `--group-by`.
-- **На какой машине гонять бенчмарки.** Возможно, нужна машина мощнее ноутбука.
+## Team and roles
 
-## Команда и роли
-
-TODO: распределим на кикофе.
+The original draft left the assignment of roles for the kickoff meeting.

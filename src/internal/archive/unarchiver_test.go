@@ -34,8 +34,7 @@ func Test_Table_UnpackArchive_Successful(t *testing.T) {
 		{
 			"Case with big log file",
 			map[string]int{
-				//150000 строк > 2МБ
-				//150000 lines > 2MB
+				// 150,000 lines exceed the 2 MiB buffer
 				"logs/app.log": 150000,
 			}, 1,
 		},
@@ -85,13 +84,11 @@ func Test_UnpackArchive_Err_NoArchive(t *testing.T) {
 }
 
 const (
-	//максимальное количество строк, которое записывается за один вызов Write
-	//max number of lines written per single Write call
+	// Maximum number of lines written per Write call
 	maxLinesPerWrite = 1000
 )
 
-// шаблоны строк логов
-// log line templates
+// Log line templates
 var logLinePatterns = []string{
 	"INFO ok %d\n",
 	"ERROR boom %d\n",
@@ -138,10 +135,7 @@ func makeTarGz(t *testing.T, files map[string]int) string {
 	return path
 }
 
-// генерирует lineNum строк по шаблонам logLinePatterns,
-// разбивая их на части по maxLinesPerWrite строк
-// generates lineNum lines from logLinePatterns,
-// split into chunks of maxLinesPerWrite lines
+// makeContentChunks generates lineNum lines in chunks of up to maxLinesPerWrite lines
 func makeContentChunks(lineNum int) []string {
 	chunks := make([]string, 0, lineNum/maxLinesPerWrite+1)
 	var sb strings.Builder

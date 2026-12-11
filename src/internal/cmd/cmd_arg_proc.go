@@ -18,7 +18,7 @@ const (
 )
 
 func ProcessArgs(args []string) (Command, error) {
-	// у нас количество аргументов всегда > 1
+	// With only the program name, there is no command
 	if len(args) == 1 {
 		return "", errors.New("Type \"" + ProgramName + " --help\" for more information\n")
 	}
@@ -30,10 +30,7 @@ func ProcessArgs(args []string) (Command, error) {
 	case string(DiagnoseCommand):
 		return DiagnoseCommand, nil
 	case string(GrepCommand):
-		//еще минимум 2 аргумента должно быть
-		//паттерн и путь к логам
-		//we also need minimum 2 args
-		//pattern and input path
+		// Grep requires a pattern and an input path
 		if len(args) < 4 {
 			return "", errors.New("Not enough arguments\n\"grep\" command usage:\n" +
 				ProgramName + " --grep [PATTERN] [INPUT]")
@@ -41,8 +38,7 @@ func ProcessArgs(args []string) (Command, error) {
 
 		return GrepCommand, nil
 	case string(OverviewCommand):
-		//еще минимум 1 аргумент должен быть
-		//we also need minimum 1 arg
+		// Overview requires an input path
 		if len(args) < 3 {
 			return "", errors.New("Not enough arguments\n\"overview\" command usage:\n" +
 				ProgramName + " --overview [INPUT]")

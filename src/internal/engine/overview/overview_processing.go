@@ -23,10 +23,7 @@ type FileResult struct {
 // for prepareStringFileResults
 type rowData []string
 
-// первый возвращаемый тип - string
-// это вывод результата в случае успешного завершения операции
-// второй - error
-// будет содержать вывод в случае ошибки
+// HandleOverview returns the formatted overview or an error
 func HandleOverview(req *engine.OverviewRequest) (string, error) {
 	input, err := archive.OpenInput(req.ArchiveName)
 	if err != nil {
@@ -52,8 +49,7 @@ func HandleOverview(req *engine.OverviewRequest) (string, error) {
 		return "", err
 	}
 
-	//default value if all option wasn't set
-	//значение по умолчанию если опция all не включена
+	// Show at most five results unless --all is set
 	maxResults := 5
 	if req.AllOption {
 		maxResults = -1
@@ -126,7 +122,7 @@ func overviewOutput(rootDir string,
 }
 
 /*
-заготавливает вывод результатов в формате небольшой таблички:
+prepareStringFileResults formats per-file statistics as a table
 FILE                           SIZE    LINES   ERROR   WARN    STATUS
 integration-tests/runner.log   3.9 GB  41.2M   312     1840    OK
 services/payments.log          1.6 GB  17.0M   57      902     OK
@@ -137,7 +133,7 @@ broken-file.log                -       -       -       -       OPEN_ERROR
 func prepareStringFileResults(fileResults []FileResult) string {
 	headers := []string{"FILE", "SIZE", "LINES", "ERROR", "WARN", "STATUS"}
 
-	// 1. Подготавливаем данные для каждой строки
+	// Prepare the data for each row
 	var rows []rowData
 
 	for _, r := range fileResults {
@@ -148,7 +144,7 @@ func prepareStringFileResults(fileResults []FileResult) string {
 		errStr := "-"
 		warnStr := "-"
 
-		// Если статус OK, показываем метрики, иначе везде "-"
+		// Show metrics for successful reads and "-" for failed reads
 		if r.Status == cppengine.FileOK {
 			sizeStr = prepareSize(r.SizeInBytes)
 			linesStr = prepareLines(r.Lines)
@@ -159,10 +155,10 @@ func prepareStringFileResults(fileResults []FileResult) string {
 		rows = append(rows, rowData{r.Path, sizeStr, linesStr, errStr, warnStr, statusStr})
 	}
 
-	// 2. Вычисляем максимальную ширину для каждого столбца
+	// Measure the widest value in each column
 	widths := make([]int, len(headers))
 	for i, h := range headers {
-		widths[i] = len(h) // Изначально ширина = длине заголовка
+		widths[i] = len(h) // Start with the width of the header
 	}
 
 	for _, row := range rows {
@@ -173,40 +169,40 @@ func prepareStringFileResults(fileResults []FileResult) string {
 		}
 	}
 
-	// 3. Применяем правило минимальной ширины
+	// Apply the minimum column widths
 	for i := range widths {
 		if i == 0 {
-			// Для колонки FILE: если самое длинное значение не очень большое, ставим 30
+			// Use at least 30 characters for FILE
 			if widths[i] < 30 {
 				widths[i] = 30
 			}
 		} else {
-			// Для остальных колонок можно сделать минимальную ширину поменьше (например, 8)
+			// Use at least eight characters for the other columns
 			if widths[i] < 8 {
 				widths[i] = 8
 			}
 		}
-		widths[i] += 2 // Добавляем 2 пробела для отступа между колонками
+		widths[i] += 2 // Allow two spaces between columns
 	}
 
-	// 4. Формируем итоговую строку
+	// Build the formatted table
 	var sb strings.Builder
 
-	// Пишем заголовок
+	// Write the headers
 	for i, h := range headers {
 		if i == len(headers)-1 {
-			sb.WriteString(h) // Последний столбец без лишних пробелов в конце
+			sb.WriteString(h) // Skip trailing padding in the last column
 		} else {
 			sb.WriteString(fmt.Sprintf("%-*s", widths[i], h))
 		}
 	}
 	sb.WriteString("\n")
 
-	// Пишем строки с данными
+	// Write the data rows
 	for _, row := range rows {
 		for i, val := range row {
 			if i == len(row)-1 {
-				sb.WriteString(val) // Последний столбец без лишних пробелов в конце
+				sb.WriteString(val) // Skip trailing padding in the last column
 			} else {
 				sb.WriteString(fmt.Sprintf("%-*s", widths[i], val))
 			}
@@ -217,7 +213,7 @@ func prepareStringFileResults(fileResults []FileResult) string {
 	return sb.String()
 }
 
-// prepareSize форматирует размер файла (2000 bytes -> 1.8KB)
+// prepareSize formats file sizes for display
 func prepareSize(sizeInBytes uint64) string {
 	//byte - 1 level
 	//KB - 2 level
@@ -252,7 +248,7 @@ func prepareSize(sizeInBytes uint64) string {
 	return fmt.Sprintf("%.1f %s", currSize, sizeType)
 }
 
-// prepareLines форматирует количество строк (140000 -> 140K, 41200000 -> 41.2M)
+// prepareLines abbreviates large line counts, such as 140K or 41.2M
 func prepareLines(lines uint64) string {
 	if lines >= 1_000_000 {
 		return fmt.Sprintf("%.1fM", float64(lines)/1_000_000.0)
@@ -263,7 +259,7 @@ func prepareLines(lines uint64) string {
 	return fmt.Sprintf("%d", lines)
 }
 
-// statusToString переводит статус из C в понятную строку
+// statusToString converts an engine status to a display label
 func statusToString(status cppengine.FileStatus) string {
 	switch status {
 	case cppengine.FileOK:

@@ -1,18 +1,18 @@
 # LogQ
 
-Параллельный анализатор логов CI с CLI на Go и движком на C++.
+A parallel CI log analyzer with a Go CLI and a C++ engine.
 
-## Сборка
+## Build
 
-Нужны Make, Go 1.22+ и GCC 14+ с поддержкой C++23 и OpenMP. Команды ниже запускаются из корня репозитория.
+You need Make, Go 1.22 or later, and GCC 14 or later with C++23 and OpenMP support. Run the commands below from the repository root.
 
 ```sh
 make
 ```
 
-## Быстрый старт
+## Quick start
 
-Эти команды работают с примером из репозитория сразу после сборки.
+These commands use the sample archive included in the repository.
 
 ```sh
 ./build/logq --help
@@ -21,11 +21,13 @@ make
 ./build/logq --diagnose --config examples/diagnose/sample-archive.yaml res/archive_cpp2.tar.gz
 ```
 
-## Свои логи
+## Analyze your logs
 
-`overview` показывает размеры, число строк, ошибки и предупреждения по файлам. `grep` ищет буквальные подстроки. `diagnose` применяет правила из YAML и прикладывает найденные строки к отчёту.
+- `overview` reports file sizes, line counts, error counts, and warning counts.
+- `grep` finds lines that contain literal substrings.
+- `diagnose` applies YAML rules and includes matching log lines as evidence in the report.
 
-Все три команды принимают каталог или архив `.tar.gz` и поддерживают `--workers N` и `--workers=N`. По умолчанию число воркеров берётся из `GOMAXPROCS`. `--workers 1` включает последовательную обработку.
+All three commands accept a directory or a `.tar.gz` archive. Set the worker count with `--workers N` or `--workers=N`. The default comes from `GOMAXPROCS`. Use `--workers 1` for sequential processing.
 
 ```sh
 ./build/logq --overview ./logs --all --workers=4
@@ -33,11 +35,11 @@ make
 ./build/logq --diagnose --config ./profile.yaml --workers=4 --timings ./logs
 ```
 
-Для диагностики укажи пути к файлам относительно корня входных логов. Пример профиля с источниками, сигналами и правилами есть в [sample-archive.yaml](examples/diagnose/sample-archive.yaml). `--timings` отдельно показывает время поиска.
+Use paths relative to the input root in a diagnostic profile. See [sample-archive.yaml](examples/diagnose/sample-archive.yaml) for example sources, signals, and rules. The `--timings` option reports search time separately.
 
-### Замеры с Hyperfine
+### Benchmark with Hyperfine
 
-Подставь путь к каталогу со своими логами. Hyperfine покажет среднее время полной команды с одним и четырьмя воркерами.
+Replace `./logs` with the path to your log directory. Hyperfine reports the mean runtime of the full command with one and four workers.
 
 ```sh
 hyperfine --warmup 2 --runs 10 --shell=none --output=pipe \
@@ -45,20 +47,20 @@ hyperfine --warmup 2 --runs 10 --shell=none --output=pipe \
   './build/logq --overview ./logs --all --workers=4'
 ```
 
-В [отчёте](report.pdf) и [презентации](presentation.pdf) описаны исходные эксперименты учебного проекта.
+For the original course experiments, see the Russian-language [report](report.pdf) and [presentation](presentation.pdf).
 
-## Тесты
+## Tests
 
-Для тестов C++ нужны GoogleTest и `pkg-config`.
+The C++ tests require GoogleTest and `pkg-config`.
 
 ```sh
-make test     # C++ и Go
-make cpp-test # только C++
+make test     # C++ and Go
+make cpp-test # C++ only
 ```
 
-## Отладка CLI
+## Debug the CLI
 
-Собери отладочную версию и остановись на `main` в Go. Пример использует рабочую команду `--grep` и тестовый архив.
+Build the debug binary and stop at Go's `main`. This example runs `--grep` on the sample archive.
 
 ```sh
 make debug
@@ -66,97 +68,79 @@ gdb -ex 'break main.main' -ex run --args ./build/logq-debug \
   --grep -n ERROR res/archive_cpp2.tar.gz
 ```
 
-## Стенды, отладка и замеры C++
+## C++ demos and benchmarks
 
-Последовательный анализ файла
+Run or debug sequential file analysis.
 
 ```sh
 make overview-demo
 make overview-demo OVERVIEW_FILE=/path/to/file.log
-```
-
-Отладка
-
-```sh
 make overview-demo-debug
 ```
 
-Анализ диапазона байтов и отладка
+Analyze a byte range and debug range boundaries.
 
 ```sh
 make overview-range-demo OVERVIEW_BEGIN=0 OVERVIEW_END=20
 make overview-range-demo-debug OVERVIEW_BEGIN=0 OVERVIEW_END=20
 ```
 
-Стенд общего интерфейса
+Run or debug the C API demo.
 
 ```sh
 make overview-api-demo
-```
-
-Отладка
-
-```sh
 make overview-api-demo-debug
 ```
 
-Нативный пример grep и отладка
+Run or debug the native grep demo.
 
 ```sh
 make grep-demo
 make grep-demo-debug
 ```
 
-Бенчмарк overview, раскидывает файлы по ядрам, прогрев и 7 замеров каждого режима
+Benchmark `overview` across worker counts. The benchmark warms up and takes seven measurements per configuration.
 
 ```sh
 make overview-bench BENCH_WORKERS=1,2,4,8 BENCH_FILES="/path/to/logs/*.txt"
 make overview-bench-debug BENCH_WORKERS=2
 ```
 
-Скалярный поиск по набору буквальных шаблонов для сравнения с токенизацией
+Compare scalar candidate scanning with the default tokenizer.
 
 ```sh
 make overview-bench BENCH_ANALYZER=candidates BENCH_FILES="/path/to/logs/*.txt"
 make overview-bench-debug BENCH_ANALYZER=candidates BENCH_WORKERS=2
 ```
 
-literal_matcher подготавливает шаблоны один раз и поддерживает подстроки или целые ASCII токены
-Overview передаёт ему ERROR WARN и WARNING
-BENCH_ANALYZER=tokens сохраняет исходный анализатор и используется по умолчанию
-Каждый запуск сверяет результаты с исходной последовательной токенизацией
-SPEEDUP считается относительно одного потока выбранного анализатора
-C API автоматически выбирает AVX2 при поддержке процессором иначе используется скалярный matcher
+The `literal_matcher` prepares patterns once and supports matching substrings or whole ASCII tokens. `overview` passes `ERROR`, `WARN`, and `WARNING` as tokens. The default `BENCH_ANALYZER=tokens` selects the original tokenizer. Each benchmark run checks its results against that sequential reference. Speedup is relative to the selected analyzer with one worker.
 
-AVX2 поиск по тем же шаблонам
+Benchmark AVX2 on the same tokens.
 
 ```sh
 make overview-bench BENCH_ANALYZER=simd BENCH_FILES="/path/to/logs/*.txt"
 make overview-bench-debug BENCH_ANALYZER=simd BENCH_WORKERS=2 BENCH_FILES=res/cpp/simd.log
 ```
 
-SIMD отбирает кандидатов блоками по 32 байта затем используется общая проверка шаблона
-Первые байты берутся из запроса без специальных правил для ERROR и WARN
-Для режима simd нужна поддержка AVX2 процессором иначе возвращается LQ_CALL_UNSUPPORTED
-Режим candidates остаётся скалярной базой для сравнения
+AVX2 finds candidate positions by checking the first bytes of the patterns in blocks of 32 bytes. Both backends use the same check for a complete match. The `simd` benchmark requires AVX2 support and returns `LQ_CALL_UNSUPPORTED` otherwise. The `overview` C API selects AVX2 on supported CPUs and falls back to scalar candidate scanning.
 
-TUI с логами в отдельном терминале
+### Show debug output in a separate terminal
 
-Во втором терминале выполни `tty` и оставь его открытым
+Run `tty` in a second terminal and keep it open.
 
 ```sh
 tty
 ```
 
-В терминале проекта подставь полученный путь вместо `/dev/pts/7`
+In the project terminal, replace `/dev/pts/7` with the path returned by `tty`.
 
 ```sh
 make overview-api-demo-debug GDB='gdb -tui -ex "set inferior-tty /dev/pts/7"'
 ```
 
-## Как внести изменения
+## Contributing
 
-Задачи ведём в [Issues](https://github.com/pochtiTolstoy/logq/issues). Для работы над задачей создай ветку от актуального `main` в этом форке.
+Track tasks in [Issues](https://github.com/pochtiTolstoy/logq/issues). Start each task on a branch based on the latest `main` in this fork.
 
 ```sh
 git switch main
@@ -164,13 +148,13 @@ git pull --ff-only origin main
 git switch -c docs/update-readme
 ```
 
-1. Перед открытием PR запусти `make` и `make test`.
-2. Открой pull request в `main` репозитория `pochtiTolstoy/logq`. Кратко опиши изменения и как их проверял. Если PR закрывает задачу, добавь в описание `Closes #<номер>`.
+1. Run `make` and `make test` before opening a pull request.
+2. Open the PR against `main` in `pochtiTolstoy/logq`. Describe the change and how you tested it. If the PR resolves an issue, add `Closes #<number>` to the description.
 
-Когда в форке включён GitHub Actions, CI собирает проект и запускает тесты для PR и при обновлении `main`.
+When GitHub Actions is enabled in the fork, CI builds the project and runs the tests for pull requests and pushes to `main`.
 
-В сообщениях коммитов указывай область и суть изменения, например `docs: update the quickstart`. Номер связанной задачи можно добавить в конце. Если хочешь проверять наличие номера автоматически, установи локальный хук командой `make hooks`.
+Start commit titles with the affected area, for example `docs: update the quickstart`. Include the issue number when one exists. To require an issue number in your local commits, install the optional hook with `make hooks`.
 
-## Лицензия
+## License
 
-Код проекта распространяется по [лицензии MIT](LICENSE).
+The project code is available under the [MIT License](LICENSE).

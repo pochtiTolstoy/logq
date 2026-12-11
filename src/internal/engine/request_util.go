@@ -122,9 +122,9 @@ type GrepRequest struct {
 	PatternPrepared     bool
 	PatternStrings      []string
 	CountOnlyFlag       bool // -c
-	LineNumFlag         bool // -n вывод номера строки при выводе
+	LineNumFlag         bool // -n prints line numbers
 	MaxMatchesPrepared  bool
-	MaxMatchesFlag      int // --max-matches остановиться после вывода указанного количества совпавших строк
+	MaxMatchesFlag      int // --max-matches limits the number of matching lines printed
 	Workers             uint32
 }
 

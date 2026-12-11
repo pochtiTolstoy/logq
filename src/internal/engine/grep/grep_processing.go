@@ -46,7 +46,7 @@ func HandleGrep(req *engine.GrepRequest) (string, error) {
 	return PrepareGrepOutput(req, input.Root, paths, &res, seconds), nil
 }
 
-// TODO можно распараллелить
+// TODO: Consider parallelizing this step
 func PrepareGrepOutput(req *engine.GrepRequest,
 	rootDir string,
 	paths []string,
