@@ -1,56 +1,36 @@
-# API grep для MVP
+# Grep API
 
-Реализация C API находится в `src/cppengine/lq_grep.cpp`
-Go-обвязка имеет следующую сигнатуру
+The C API is implemented in [lq_grep.cpp](../src/cppengine/lq_grep.cpp). See [lq_grep.h](../src/cppengine/lq_grep.h) for the C declarations and [grep_cgo_calls.go](../src/cppengine/grep_cgo_calls.go) for the Go types and wrapper. The Go API shares the `FileStatus` type with `overview` in the `cppengine` package.
 
 ```go
 func GrepCall(paths []string, patterns []string, options GrepOptions) (GrepResult, error)
 ```
 
-Go-типы и обвязка находятся в `src/cppengine/grep_cgo_calls.go`
-Объявления на C находятся в `src/cppengine/lq_grep.h`
-Go-контракт использует существующий тип `FileStatus` из обвязки overview в пакете `cppengine`
+## Input and matching rules
 
-## Входные данные и правила поиска
-
-| Параметр | Контракт |
+| Parameter | Contract |
 |---|---|
-| `paths` | Уже найденные пути к обычным файлам в порядке вызывающего кода |
-| `patterns` | Непустой список буквальных байтовых строк для поиска подстрок с учётом регистра и объединением через ИЛИ |
-| `Workers` | Минимум 1 — последовательную или параллельную обработку выбирает C++ |
-| `CountOnly` | Полный подсчёт совпавших строк без сохранения их текста |
-| `MaxMatches` | Положительный лимит в обычном режиме — при `CountOnly=true` игнорируется и может быть равен 0 |
+| `paths` | Resolved paths to regular files, in the caller's order |
+| `patterns` | A nonempty list of literal byte strings. A line matches if it contains any pattern, with case-sensitive matching |
+| `Workers` | At least 1. The C++ engine selects sequential or parallel processing |
+| `CountOnly` | Count all matching lines without storing their text |
+| `MaxMatches` | A positive limit when returning text. Ignored in count-only mode, where it may be zero |
 
-Go разбирает аргументы CLI и отвечает за обход каталогов и распаковку архивов
-Движок сам открывает подготовленные пути и не получает от Go полное содержимое файлов
-Go отклоняет NUL внутри пути — в C ABI пути должны завершаться нулевым байтом
-Шаблоны и возвращаемый текст имеют явную длину в байтах и могут содержать NUL
-Пустой шаблон разрешён и совпадает с каждой существующей строкой включая пустую
-LF внутри шаблона недопустим — многострочный поиск не входит в MVP
-Поиск по UTF-8 выполняется как по байтам без преобразования регистра и нормализации Unicode
+Go parses the CLI arguments, walks directories, and extracts archives. The engine opens the paths provided by Go. Paths are NUL-terminated in the C ABI, and Go rejects paths with embedded NUL bytes. Patterns and returned text have explicit byte lengths and may contain NUL bytes.
 
-Параметры и шаблоны проверяются даже при пустом списке путей
-Пустой список путей с корректными остальными аргументами возвращает пустой результат без ошибки
-Файлы должны оставаться неизменными до возврата из вызова — реализация может читать диапазоны повторно
-MVP не создаёт снимок файлов при одновременной записи в них
+An empty pattern matches every existing line, including empty lines. Patterns must fit on one line and may not contain LF. UTF-8 input is searched as bytes, with no case folding or Unicode normalization.
 
-## Выполнение в движке
+Options and patterns are validated even when the path list is empty. An empty path list with valid options and patterns returns an empty result. Input files must remain unchanged until the call returns, since the engine may read ranges more than once. Callers must provide stable input to get consistent results.
 
-При `Workers=1` файлы читаются последовательно за один проход
-При `Workers>1` используются общие с overview задания из `file_tasks.cpp`
-Файлы размером больше 8 MiB делятся на диапазоны, задания распределяются через OpenMP `schedule(dynamic, 1)`
-Диапазон обрабатывает целиком строки, начало которых находится внутри его границ
+## Engine execution
 
-Параллельный `CountOnly` считает все строки за один проход без сохранения текста
-В режиме с текстом первый проход собирает полные счётчики диапазонов
-По этим счётчикам назначаются квоты в порядке файлов и диапазонов
-Второй проход читает только диапазоны с положительной квотой и сохраняет ограниченное число строк
-Сбор текста выполняется по файлам в порядке входа, внутри файла диапазоны обрабатываются параллельно
-Абсолютные номера строк получаются добавлением числа строк предыдущих диапазонов
-При ошибке файла его результат отбрасывается, бюджет текста остаётся доступен следующим файлам
+With `Workers=1`, the engine scans files sequentially in one pass. With `Workers>1`, it shares the task scheduler in `file_tasks.cpp` with `overview`. Files larger than 1 MiB are split into byte ranges. OpenMP distributes tasks with `schedule(dynamic, 1)`. A range processes each complete line that starts within its bounds.
 
-Поиск использует буквальные подстроки без регулярных выражений
-SIMD остаётся отдельной задачей и для этого API не требуется
+Parallel count-only mode scans once and collects only counts. In text mode, the first pass counts lines and matches for each range. The engine uses those counts to assign quotas in file and range order. A second pass visits ranges with a positive quota to collect the requested text. Files are collected in input order, with parallel work across ranges within each file. Line numbers are computed by adding the number of lines in earlier ranges.
+
+On a file error, the engine discards that file's results and leaves its match budget available for later files.
+
+Grep uses literal substring matching through `std::string_view::find`.
 
 ## CLI
 
@@ -61,92 +41,62 @@ SIMD остаётся отдельной задачей и для этого API
 ./build/logq --grep -n --max-matches 50 ERROR logs.tar.gz
 ```
 
-Флаги идут перед шаблоном, архив является последним аргументом
-Go разбивает шаблон по `|` на буквальные альтернативы
-Экранирование буквального `|` пока не поддерживается
-Без `--max-matches` CLI использует максимальное значение uint64
-При усечении выводится предупреждение, итоговое число совпавших строк остаётся полным
-Число потоков CLI берёт из `runtime.GOMAXPROCS(0)`
-Для последовательного запуска можно установить `GOMAXPROCS=1`
+Options precede the pattern and the input directory or archive. Go splits the pattern at `|` into literal alternatives. Escaping a literal `|` in the CLI pattern is unsupported.
 
-## Результаты
+Without `--max-matches`, the CLI uses the maximum `uint64` value. If text is truncated, the CLI prints a warning and reports the full matching-line count. Set the worker count with `--workers N` or `--workers=N`. The default is `runtime.GOMAXPROCS(0)`. Use `--workers 1` for a sequential run.
 
-В `Files` находится одна запись на каждый входной путь — `Files[i]` соответствует `paths[i]`
-`Lines` считает физические строки
-`MatchingLines` учитывает каждую подходящую строку один раз независимо от числа сработавших шаблонов и вхождений
-В пустом файле нет строк — непустая последняя строка без LF учитывается
-Завершающий LF не создаёт дополнительную строку в конце файла
+## Results
 
-`Files[i].Matches` содержит совпадения из `paths[i]`, упорядоченные по `LineNumber`
-`LineNumber` начинается с 1
-`Text` содержит исходную строку без завершающего LF
-CR из CRLF сохраняется — текст не обязан завершаться NUL
-Одинаковые шаблоны не приводят к дублированию совпавших строк
-Повторяющиеся входные пути обрабатываются как отдельные записи с собственными индексами файлов
+`Files` contains one entry per input path, with `Files[i]` corresponding to `paths[i]`. `Lines` counts physical lines. `MatchingLines` counts each matching line once, regardless of how many patterns or occurrences match. Empty files have zero lines. A nonempty last line counts even without LF, and a final LF adds no extra line.
 
-`MaxMatches` ограничивает число возвращаемых строк по всему запросу в том же порядке
-Все файлы по-прежнему сканируются полностью и их счётчики остаются полными
-`Truncated` равен `true` только при пропуске части совпавших строк из-за лимита
-Если число совпавших строк точно равно лимиту — ничего не пропущено и `Truncated=false`
+`Files[i].Matches` contains matches from `paths[i]`, sorted by `LineNumber`. Line numbers start at 1. `Text` contains the original line without the trailing LF. A CR from CRLF is preserved. Native text uses explicit byte lengths and does not require a NUL terminator. Duplicate patterns yield one result per matching line. Repeated paths are processed as separate inputs with separate file indices.
 
-В режиме подсчёта все `Files[i].Matches` пусты и `Truncated=false`
-Флаг `-n` относится к форматированию на Go — движок всегда возвращает номера строк
-Флаг `-c` преобразуется в `CountOnly=true`
+`MaxMatches` limits the number of lines returned as text across the request, in the same file and line order. The counts still cover all files. `Truncated` is true if some matching lines were omitted because of the limit. When the number of matching lines equals the limit, `Truncated` is false.
 
-## Ошибки
+In count-only mode, all `Files[i].Matches` are empty and `Truncated` is false. Go uses `-n` to decide whether to print the line numbers returned by the engine. The `-c` flag sets `CountOnly=true`.
 
-Используются существующий Go-тип `FileStatus` и общие C-перечисления `lq_file_status` и `lq_call_status`
+## Errors
 
-| Ситуация | Результат |
+The API uses the Go `FileStatus` type and the C enums `lq_file_status` and `lq_call_status`.
+
+| Condition | Result |
 |---|---|
-| Файл не удалось открыть или прочитать | Статус файла отличается от OK — все его счётчики равны нулю и совпадения из этого файла отсутствуют |
-| Ошибка диапазона внутри файла | Результат всего файла сбрасывается по тому же правилу — остальные файлы продолжают обрабатываться |
-| Ошибки одного или нескольких файлов | Сам вызов завершается успешно — Go `error` равен `nil` |
-| Некорректный запрос или внутренняя ошибка всего вызова | Статус вызова отличается от OK и нативный результат пустой — Go возвращает ненулевой `error` |
+| The engine cannot open or read a file | The file reports an error status, zero counts, and no matches |
+| Processing a range fails | The engine discards the whole file's result and continues processing other files |
+| One or more files fail | The call succeeds and Go returns a nil error. Check each file's status |
+| The request is invalid or the call fails internally | The native result is empty and Go returns a non-nil error |
 
-Ошибкой вызова считаются нулевое число потоков и пустой список шаблонов
-К ошибкам вызова также относятся LF внутри шаблона и нулевой лимит текста в обычном режиме
-Исключения C++ не должны выходить через обе функции C ABI
+A zero worker count, an empty pattern list, LF in a pattern, and a zero text limit outside count-only mode are call errors. The C ABI catches C++ exceptions at the boundary.
 
-## C ABI и владение памятью
+## C ABI and memory ownership
 
 ```c
 int32_t lq_grep(const lq_grep_request* request, lq_grep_result* result);
 void lq_grep_free(lq_grep_result* result);
 ```
 
-| C-тип | Назначение |
+| C type | Purpose |
 |---|---|
-| `lq_pattern` | Данные шаблона и длина в байтах |
-| `lq_grep_request` | Пути и шаблоны вместе с числом потоков и параметрами сбора текста |
-| `lq_grep_file_stats` | Число всех строк и совпавших строк вместе со статусом файла |
-| `lq_grep_match` | Индекс файла и номер строки вместе с указателем на текст и длиной в байтах |
-| `lq_grep_result` | Массивы результатов только для чтения с их размерами и флагом усечения — владение хранится в служебном указателе |
+| `lq_pattern` | Pattern data and length in bytes |
+| `lq_grep_request` | Paths, patterns, worker count, and options for collecting text |
+| `lq_grep_file_stats` | Total line count, matching-line count, and file status |
+| `lq_grep_match` | File index, line number, text pointer, and text length in bytes |
+| `lq_grep_result` | Read-only result arrays with lengths, a truncation flag, and an internal ownership pointer |
 
-`request` и `result` не должны быть нулевыми указателями
-При положительном `file_count` указатель `paths` и каждый указатель на путь должны быть ненулевыми
-`pattern_count` должен быть положительным — указатель `patterns` должен быть ненулевым
-Указатель на данные шаблона должен быть ненулевым при положительной длине
-`count_only` принимает только 0 или 1 — `truncated` возвращает только 0 или 1
-При успешном вызове размеры массивов соответствуют длинам Go-срезов
-Для массивов нулевого размера допускаются нулевые указатели
+`request` and `result` must be non-null. When `file_count` is positive, `paths` and each path pointer must be non-null. `pattern_count` must be positive, and `patterns` must be non-null. Pattern data must be non-null when its length is positive. `count_only` accepts 0 or 1, and `truncated` returns 0 or 1. On success, the array lengths match the lengths of the Go slices. Arrays of length zero may use null pointers.
 
-Go-обвязка выполняет следующие шаги
+The Go wrapper:
 
-1. Выделяет строки путей и шаблонов через `C.CString`, закрепляет запрос и массивы с помощью `runtime.Pinner` на время вызова
-2. Инициализирует нулями нативный результат и синхронно вызывает `lq_grep`
-3. Копирует массивы и текст успешного результата в Go-значения с учётом явных длин
-4. Освобождает нативный результат через `lq_grep_free` и освобождает входные C-буферы
+1. Allocates the path and pattern buffers with `C.CString` and pins the request and its arrays with `runtime.Pinner` for the duration of the call.
+2. Zero-initializes the native result and calls `lq_grep` synchronously.
+3. Copies successful results into Go values using their explicit array and text lengths.
+4. Frees the native result with `lq_grep_free` and frees the C input buffers.
 
-Входные буферы остаются во владении Go — C++ использует их только во время вызова
-Память результата принадлежит C++ до вызова `lq_grep_free` — Go должен скопировать данные до освобождения
-`internal` является служебным указателем
-Вызывающий код не должен разбирать его содержимое или копировать владеющую структуру результата
-Отдельные поля результата нельзя освобождать через `C.free`
-`lq_grep_free` принимает нулевой указатель или инициализированный нулями результат и обнуляет все поля после освобождения
-Функция вызывается после успеха или ошибки — перед повторным использованием результата его необходимо освободить
+The caller owns the input buffers, and C++ uses them for the duration of the call. C++ owns result memory until `lq_grep_free` runs. Go must copy any result data it needs before freeing it.
 
-## Пример согласованного поведения
+Treat `internal` as an opaque ownership handle. Keep a single owning result structure and release its memory with `lq_grep_free`. The function accepts a null pointer or a zero-initialized result and clears every field after freeing. Call it after success or failure, and free a result before reusing its structure.
+
+## Example
 
 ```text
 api.log                     worker.log
@@ -155,7 +105,7 @@ api.log                     worker.log
 3: ERROR repeated ERROR
 ```
 
-Для `patterns = ["ERROR", "timeout"]` и `Workers=2 CountOnly=false MaxMatches=2`
+For `patterns = ["ERROR", "timeout"]` and `Workers=2 CountOnly=false MaxMatches=2`:
 
 ```text
 Files[0] = {
@@ -170,13 +120,12 @@ Files[1] = {Lines: 2, MatchingLines: 1, Status: FileOK, Matches: []}
 Truncated = true
 ```
 
-Счётчики второго файла остаются полными даже при отсутствии его совпавшего текста в результате
-При `CountOnly=true` возвращаются те же счётчики файлов — все `Files[i].Matches` пусты и `Truncated=false`
+The second file still reports its full counts. In count-only mode, the same counts are returned, all match lists are empty, and `Truncated` is false.
 
-## Критерии готовности
+## Acceptance criteria
 
-- Последовательная и параллельная версии возвращают одинаковые счётчики и строки
-- Сохраняются порядок файлов, абсолютные номера строк и общий лимит текста
-- Проверены границы диапазонов, ошибки файлов и владение памятью
-- Заголовок подключается из C и C++ — сборка и тесты проекта проходят
-- Go CLI вызывает реальный движок через cgo
+- Sequential and parallel runs yield identical counts and lines.
+- File order, absolute line numbers, and the global text limit are preserved.
+- Tests cover range boundaries, file errors, and memory ownership.
+- Both C and C++ can include the C header. The project builds and its tests pass.
+- The Go CLI calls the engine through cgo.

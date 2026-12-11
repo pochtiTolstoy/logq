@@ -1,12 +1,12 @@
-name: Задача
-description: Единица работы
+name: Task
+description: Track a proposed change
 body:
   - type: textarea
     attributes:
-      label: Что нужно сделать
+      label: What needs to change
     validations:
       required: true
   - type: textarea
     attributes:
-      label: Критерий готовности
+      label: Acceptance criteria
       placeholder: "- [ ] ..."

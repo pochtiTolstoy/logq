@@ -4,6 +4,6 @@ case "$msg" in
   Merge*|Revert*|fixup!*|squash!*) exit 0 ;;
 esac
 if ! echo "$msg" | grep -Eq '#[0-9]+'; then
-  echo "commit-msg: укажи номер задачи, например: 'cpp: mmap reader (#12)'" >&2
+  echo "commit-msg: include the issue number, for example: 'cpp: mmap reader (#12)'" >&2
   exit 1
 fi

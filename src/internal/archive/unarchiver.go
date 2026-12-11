@@ -11,8 +11,7 @@ import (
 
 const (
 	DestPath = "logq_archive"
-	//буфер размером 2МБ
-	//size of buffer is 2MB
+	// Use a 2 MiB buffer when copying file contents
 	BufferSizeInBytes = 1024 * 1024 * 2
 )
 
@@ -80,8 +79,6 @@ func processTarHeader(destPath string,
 	targetPath := filepath.Join(destPath, header.Name)
 	var targetPathRes *string
 
-	//fmt.Println("Тип файла ", header.Typeflag)
-
 	switch header.Typeflag {
 	case tar.TypeDir:
 		if validationRes := ValidatePath(targetPath); !validationRes {
@@ -104,7 +101,7 @@ func processTarHeader(destPath string,
 
 		targetPathRes = &targetPath
 	default:
-		//fmt.Printf("Типы кроме директорий и обычных файлов пропускаются\n")
+		// Skip entries other than directories and regular files
 	}
 
 	return targetPathRes, nil

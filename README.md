@@ -1,105 +1,66 @@
 # LogQ
 
-Параллельный анализатор логов CI с CLI на Go и движком на C++.
+A parallel CI log analyzer with a Go CLI and a C++ engine.
 
-## Сборка
+## Build
 
-Нужны Make, Go 1.22+ и GCC 14+ с поддержкой C++23 и OpenMP. Команды ниже запускаются из корня репозитория.
+You need Make, Go 1.22 or later, and GCC 14 or later with C++23 and OpenMP support. Run the commands below from the repository root.
 
 ```sh
 make
 ```
 
-## Сценарий работы LogQ
+## Quick start
 
-### Сводка и поиск
-
-Используем 26 сервисных логов OpenStack CI из `build/openstack-logs`, всего 179,42 MiB. Смотрим сводку, затем первые две строки с `ERROR` и полный счётчик совпадений.
+These commands use the sample archive included in the repository.
 
 ```sh
-./build/logq --overview build/openstack-logs --all --workers=4
-./build/logq --grep -n --max-matches 2 --workers=4 ERROR build/openstack-logs
-```
-
-### Диагностика OpenStack CI
-
-Один YAML-профиль разбирает три сохранённых запуска. Первый остановился на этапе DevStack, второй завершился таймаутом SSH в Tempest, третий прошёл успешно.
-
-```sh
-./build/logq --diagnose --config examples/diagnose/openstack-tempest.yaml \
-  --workers=4 build/diagnose/tempest-5b242eff
-
-./build/logq --diagnose --config examples/diagnose/openstack-tempest.yaml \
-  --workers=4 build/diagnose/tempest-ee3cb9bc
-
-./build/logq --diagnose --config examples/diagnose/openstack-tempest.yaml \
-  --workers=4 build/diagnose/tempest-success
-```
-
-Тот же сбой DevStack можно разобрать прямо из архива.
-
-```sh
-./build/logq --diagnose --config examples/diagnose/openstack-tempest.yaml \
-  --workers=4 --timings build/diagnose/tempest-5b242eff.tar.gz
-```
-
-### Замеры с Hyperfine
-
-Для замеров нужен `hyperfine` (`sudo apt install hyperfine` на Ubuntu). Сначала сравниваем `overview` на одном и четырёх воркерах. Затем сравниваем подсчёт строк с `ERROR` в LogQ и GNU `grep` на тех же файлах.
-
-```sh
-hyperfine --warmup 2 --runs 10 --shell=none --output=pipe \
-  './build/logq --overview build/openstack-logs --all --workers=1' \
-  './build/logq --overview build/openstack-logs --all --workers=4'
-
-hyperfine --warmup 2 --runs 10 --shell=sh --output=pipe \
-  'grep -FHc ERROR build/openstack-logs/screen-*.txt' \
-  './build/logq --grep -c --workers=4 ERROR build/openstack-logs'
-```
-
-В `Time (mean ± σ)` видно среднее время полной команды. В `Summary` видно, во сколько раз различаются времена. `--output=pipe` позволяет GNU `grep` выполнить полный поиск с подсчётом.
-
-## Свои логи
-
-Любая из трёх команд принимает каталог или архив `.tar.gz`. LogQ рекурсивно обходит обычные файлы каталога и выводит пути относительно его корня. Для повторных запросов можно использовать уже распакованный каталог.
-
-```sh
-./build/logq --overview ./logs --all --workers=4
-./build/logq --grep -n --workers 4 ERROR ./logs
-./build/logq --grep -c ERROR ./logs
-```
-
-Все три команды принимают `--workers N` и `--workers=N`. По умолчанию число воркеров берётся из `GOMAXPROCS`. `--workers 1` включает последовательную обработку.
-
-Для диагностики логов OpenStack CI используй профиль DevStack и Tempest. Пути в профиле считаются от корня входных логов. `--timings` показывает время поиска отдельно от подготовки входа.
-
-```sh
-./build/logq --diagnose --config examples/diagnose/openstack-tempest.yaml \
-  --workers 4 --timings /path/to/zuul-logs
-```
-
-[Отчёт проекта](report.pdf) · [Презентация](presentation.pdf)
-
-Для прогона на архиве из репозитория доступны те же команды.
-
-```sh
+./build/logq --help
 ./build/logq --overview res/archive_cpp2.tar.gz --all
 ./build/logq --grep -n --max-matches 3 'ERROR|WARN' res/archive_cpp2.tar.gz
 ./build/logq --diagnose --config examples/diagnose/sample-archive.yaml res/archive_cpp2.tar.gz
 ```
 
-## Тесты
+## Analyze your logs
 
-Для тестов C++ нужны GoogleTest и `pkg-config`.
+- `overview` reports file sizes, line counts, error counts, and warning counts.
+- `grep` finds lines that contain literal substrings.
+- `diagnose` applies YAML rules and includes matching log lines as evidence in the report.
+
+All three commands accept a directory or a `.tar.gz` archive. Set the worker count with `--workers N` or `--workers=N`. The default comes from `GOMAXPROCS`. Use `--workers 1` for sequential processing.
 
 ```sh
-make test     # C++ и Go
-make cpp-test # только C++
+./build/logq --overview ./logs --all --workers=4
+./build/logq --grep -n --workers 4 ERROR ./logs
+./build/logq --diagnose --config ./profile.yaml --workers=4 --timings ./logs
 ```
 
-## Отладка CLI
+Use paths relative to the input root in a diagnostic profile. See [sample-archive.yaml](examples/diagnose/sample-archive.yaml) for example sources, signals, and rules. The `--timings` option reports search time separately.
 
-Собери отладочную версию и остановись на `main` в Go. Пример использует рабочую команду `--grep` и тестовый архив.
+### Benchmark with Hyperfine
+
+Replace `./logs` with the path to your log directory. Hyperfine reports the mean runtime of the full command with one and four workers.
+
+```sh
+hyperfine --warmup 2 --runs 10 --shell=none --output=pipe \
+  './build/logq --overview ./logs --all --workers=1' \
+  './build/logq --overview ./logs --all --workers=4'
+```
+
+For the original course experiments, see the Russian-language [report](report.pdf) and [presentation](presentation.pdf).
+
+## Tests
+
+The C++ tests require GoogleTest and `pkg-config`.
+
+```sh
+make test     # C++ and Go
+make cpp-test # C++ only
+```
+
+## Debug the CLI
+
+Build the debug binary and stop at Go's `main`. This example runs `--grep` on the sample archive.
 
 ```sh
 make debug
@@ -107,180 +68,93 @@ gdb -ex 'break main.main' -ex run --args ./build/logq-debug \
   --grep -n ERROR res/archive_cpp2.tar.gz
 ```
 
-## Стенды, отладка и замеры C++
+## C++ demos and benchmarks
 
-Последовательный анализ файла
+Run or debug sequential file analysis.
 
 ```sh
 make overview-demo
 make overview-demo OVERVIEW_FILE=/path/to/file.log
-```
-
-Отладка
-
-```sh
 make overview-demo-debug
 ```
 
-Анализ диапазона байтов и отладка
+Analyze a byte range and debug range boundaries.
 
 ```sh
 make overview-range-demo OVERVIEW_BEGIN=0 OVERVIEW_END=20
 make overview-range-demo-debug OVERVIEW_BEGIN=0 OVERVIEW_END=20
 ```
 
-Стенд общего интерфейса
+Run or debug the C API demo.
 
 ```sh
 make overview-api-demo
-```
-
-Отладка
-
-```sh
 make overview-api-demo-debug
 ```
 
-Нативный пример grep и отладка
+Run or debug the native grep demo.
 
 ```sh
 make grep-demo
 make grep-demo-debug
 ```
 
-Бенчмарк overview, раскидывает файлы по ядрам, прогрев и 7 замеров каждого режима
+Benchmark `overview` across worker counts. The benchmark warms up and takes seven measurements per configuration.
 
 ```sh
 make overview-bench BENCH_WORKERS=1,2,4,8 BENCH_FILES="/path/to/logs/*.txt"
 make overview-bench-debug BENCH_WORKERS=2
 ```
 
-Скалярный поиск по набору буквальных шаблонов для сравнения с токенизацией
+Compare scalar candidate scanning with the default tokenizer.
 
 ```sh
 make overview-bench BENCH_ANALYZER=candidates BENCH_FILES="/path/to/logs/*.txt"
 make overview-bench-debug BENCH_ANALYZER=candidates BENCH_WORKERS=2
 ```
 
-literal_matcher подготавливает шаблоны один раз и поддерживает подстроки или целые ASCII токены
-Overview передаёт ему ERROR WARN и WARNING
-BENCH_ANALYZER=tokens сохраняет исходный анализатор и используется по умолчанию
-Каждый запуск сверяет результаты с исходной последовательной токенизацией
-SPEEDUP считается относительно одного потока выбранного анализатора
-C API автоматически выбирает AVX2 при поддержке процессором иначе используется скалярный matcher
+The `literal_matcher` prepares patterns once and supports matching substrings or whole ASCII tokens. `overview` passes `ERROR`, `WARN`, and `WARNING` as tokens. The default `BENCH_ANALYZER=tokens` selects the original tokenizer. Each benchmark run checks its results against that sequential reference. Speedup is relative to the selected analyzer with one worker.
 
-AVX2 поиск по тем же шаблонам
+Benchmark AVX2 on the same tokens.
 
 ```sh
 make overview-bench BENCH_ANALYZER=simd BENCH_FILES="/path/to/logs/*.txt"
 make overview-bench-debug BENCH_ANALYZER=simd BENCH_WORKERS=2 BENCH_FILES=res/cpp/simd.log
 ```
 
-SIMD отбирает кандидатов блоками по 32 байта затем используется общая проверка шаблона
-Первые байты берутся из запроса без специальных правил для ERROR и WARN
-Для режима simd нужна поддержка AVX2 процессором иначе возвращается LQ_CALL_UNSUPPORTED
-Режим candidates остаётся скалярной базой для сравнения
+AVX2 finds candidate positions by checking the first bytes of the patterns in blocks of 32 bytes. Both backends use the same check for a complete match. The `simd` benchmark requires AVX2 support and returns `LQ_CALL_UNSUPPORTED` otherwise. The `overview` C API selects AVX2 on supported CPUs and falls back to scalar candidate scanning.
 
-TUI с логами в отдельном терминале
+### Show debug output in a separate terminal
 
-Во втором терминале выполни `tty` и оставь его открытым
+Run `tty` in a second terminal and keep it open.
 
 ```sh
 tty
 ```
 
-В терминале проекта подставь полученный путь вместо `/dev/pts/7`
+In the project terminal, replace `/dev/pts/7` with the path returned by `tty`.
 
 ```sh
 make overview-api-demo-debug GDB='gdb -tui -ex "set inferior-tty /dev/pts/7"'
 ```
 
-## Как мы работаем
+## Contributing
 
-Задачи ведём на доске [Projects](https://github.com/orgs/logq-team/projects/1). Любая работа начинается с issue, а любой код попадает в `main` только через PR.
+Track tasks in [Issues](https://github.com/pochtiTolstoy/logq/issues). Start each task on a branch based on the latest `main` in this fork.
 
-### Первый запуск
-
-1. Добавь SSH-ключ в GitHub: **Settings → SSH and GPG keys**.
-2. Склонируй репо и включи хук для коммитов:
-   ```bash
-   git clone git@github.com:logq-team/logq.git
-   cd logq
-   make hooks
-   ```
-
-### Цикл работы над задачей
-
-Карточка задачи проходит по доске путь `Backlog → Todo → In Progress → In Review → Done`. Часть переходов происходит автоматически, они отмечены ниже.
-
-#### 1. Создать или взять задачу
-
-- **Новая задача:** **Issues → New issue → Задача**. Заполни, что нужно сделать и как понять, что готово. Справа поставь метку `area:*` и milestone `Week N`. Карточка сама появится на доске в **Backlog** *(авто)*.
-- **Задача должна быть небольшой**, на 1–2 дня работы. Если больше, разбей на несколько.
-- **Взять задачу:** поставь себя в **Assignees** и перетащи карточку в **In Progress**. Так остальные видят, что ей уже занимаются.
-
-#### 2. Создать ветку
-
-В issue справа: **Development → Create a branch → Create branch**. GitHub создаст ветку `<номер>-<название>`, например `12-mmap-reader`, и сразу привяжет её к задаче. Затем у себя:
-
-```bash
-git switch main && git pull           # начинаем со свежего main
-git fetch origin
-git switch 12-mmap-reader
+```sh
+git switch main
+git pull --ff-only origin main
+git switch -c docs/update-readme
 ```
 
-Одна задача — одна ветка. Не смешивай в ветке работу по разным задачам.
+1. Run `make` and `make test` before opening a pull request.
+2. Open the PR against `main` in `pochtiTolstoy/logq`. Describe the change and how you tested it. If the PR resolves an issue, add `Closes #<number>` to the description.
 
-#### 3. Писать код и коммитить
+When GitHub Actions is enabled in the fork, CI builds the project and runs the tests for pull requests and pushes to `main`.
 
-Формат сообщения: `<область>: <что сделано> (#<номер задачи>)`.
+Start commit titles with the affected area, for example `docs: update the quickstart`. Include the issue number when one exists. To require an issue number in your local commits, install the optional hook with `make hooks`.
 
-```bash
-git add src/engine/reader.cpp
-git commit -m "cpp: mmap file reader (#12)"
-git push -u origin 12-mmap-reader     # при первом пуше ветки; дальше просто git push
-```
+## License
 
-- **Номер обязателен.** Без `#номер` хук не пропустит коммит. По номеру коммит появится в истории задачи.
-- **Область:** `cpp`, `go`, `bench`, `docs`, `ci`, `chore`.
-- **Пушить можно часто**, хоть после каждого коммита. Пока нет PR, это никому не мешает, зато работа сохранена на сервере.
-
-#### 4. Открыть pull request
-
-Когда задача готова к слиянию, на странице репо нажми **Compare & pull request** (или **Pull requests → New**).
-
-- **Заголовок** — в том же формате, что и коммит, с номером задачи: `cpp: mmap file reader (#12)`. При мерже он станет сообщением коммита в `main`, и ссылка на задачу останется в истории.
-- **Описание** подставится из шаблона. Обязательно оставь `Closes #12`: так PR привяжется к задаче, а карточка уедет в **In Review** *(авто)*. Кратко напиши, что сделано и как проверить.
-- **Projects, Labels, Milestone** на PR не заполняй: это всё ставится на задаче, а PR связан с ней через `Closes #12`.
-- Не открывай PR в самом начале работы, иначе карточка сразу уедет в In Review. Если нужно показать незаконченное, открой **Draft pull request**.
-
-#### 5. Дождаться CI
-
-CI запускается на каждом пуше в PR и выполняет `make` и `make test`. Результат проверок отображается внизу PR.
-
-- **Проверка не прошла:** нажми **Details** рядом с проверкой и посмотри лог. Почини, закоммить и запушь, CI перезапустится сам.
-- **Конфликт с `main`** (кто-то успел изменить те же файлы): нажми **Update branch** в PR или сделай у себя `git pull origin main`, разреши конфликты и запушь.
-
-#### 6. Мерж и уборка
-
-Когда все проверки CI прошли, автор PR нажимает **Squash and merge**. Все коммиты ветки сольются в `main` одним коммитом. Дальше автоматически:
-
-- задача закроется, карточка уедет в **Done**;
-- ветка удалится на GitHub.
-
-Локально переключись на свежий `main` и удали старую ветку:
-
-```bash
-git switch main && git pull
-git branch -D 12-mmap-reader
-```
-
-### Правила
-
-- В `main` напрямую не пушим, только через PR.
-- PR не мержится, пока CI (`make` и `make test`) не зелёный.
-- Метки: `area:cpp`, `area:go`, `area:benchmark`, `area:report`, `bug`, `experiment`.
-- Milestone `Week N` — к какой неделе задача должна быть готова.
-- Перед новой задачей обновляй `main`: `git switch main && git pull`.
-- На доске только задачи, PR туда не добавляем.
-- Задачу с открытым PR руками не закрываем, она закроется сама при мерже.
+The project code is available under the [MIT License](LICENSE).

@@ -1,7 +1,7 @@
-Closes #
+<!-- If this PR resolves an issue, add Closes #123. -->
 
-## Что сделано
+## What changed
 -
 
-## Как проверить
+## How to verify
 -
