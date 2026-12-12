@@ -19,7 +19,7 @@ const (
 
 func ProcessArgs(args []string) (Command, error) {
 	// With only the program name, there is no command
-	if len(args) == 1 {
+	if len(args) <= 1 {
 		return "", errors.New("Type \"" + ProgramName + " --help\" for more information\n")
 	}
 

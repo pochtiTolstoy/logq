@@ -1,62 +1,63 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
+	"os"
+
 	"logq/src/internal/cmd"
 	"logq/src/internal/engine"
 	"logq/src/internal/engine/diagnose"
 	"logq/src/internal/engine/grep"
 	"logq/src/internal/engine/overview"
-	"os"
 )
 
 func main() {
-	args := os.Args
+	os.Exit(run(os.Args, os.Stdout, os.Stderr))
+}
 
+func run(args []string, stdout, stderr io.Writer) int {
 	commandType, err := cmd.ProcessArgs(args)
-
 	if err != nil {
-		fmt.Println(err.Error())
-		return
+		return reportError(stderr, err, 2)
 	}
 
+	var output string
 	switch commandType {
 	case cmd.HelpCommand:
-		fmt.Println(engine.HandleHelp())
+		output = engine.HandleHelp()
 	case cmd.DiagnoseCommand:
-		output, err := diagnose.Run(args[2:])
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+		output, err = diagnose.Run(args[2:])
+		if errors.Is(err, diagnose.ErrUsage) {
+			return reportError(stderr, err, 2)
 		}
-		fmt.Print(output)
+		if err == nil {
+			fmt.Fprint(stdout, output)
+			return 0
+		}
 	case cmd.GrepCommand:
-		requestPnt, err := engine.PrepareRequestForGrep(args[2:])
-		if err != nil {
-			fmt.Println(err.Error())
-			break
+		request, parseErr := engine.PrepareRequestForGrep(args[2:])
+		if parseErr != nil {
+			return reportError(stderr, parseErr, 2)
 		}
-
-		output, err := grep.HandleGrep(requestPnt)
-		if err != nil {
-			fmt.Println(err.Error())
-		} else {
-			fmt.Println(output)
-		}
+		output, err = grep.HandleGrep(request)
 	case cmd.OverviewCommand:
-		requestPnt, err := engine.PrepareRequestForOverview(args[2:])
-		if err != nil {
-			fmt.Println(err.Error())
-			break
+		request, parseErr := engine.PrepareRequestForOverview(args[2:])
+		if parseErr != nil {
+			return reportError(stderr, parseErr, 2)
 		}
-
-		output, err := overview.HandleOverview(requestPnt)
-		if err != nil {
-			fmt.Println(err.Error())
-		} else {
-			fmt.Println(output)
-		}
-	default:
-		fmt.Println("Unknown flag")
+		output, err = overview.HandleOverview(request)
 	}
+
+	if err != nil {
+		return reportError(stderr, err, 1)
+	}
+	fmt.Fprintln(stdout, output)
+	return 0
+}
+
+func reportError(stderr io.Writer, err error, code int) int {
+	fmt.Fprintln(stderr, err)
+	return code
 }
