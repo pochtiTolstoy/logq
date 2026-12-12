@@ -1,6 +1,7 @@
 package overview
 
 import (
+	"errors"
 	"fmt"
 	"logq/src/cppengine"
 	"logq/src/internal/archive"
@@ -24,14 +25,14 @@ type FileResult struct {
 type rowData []string
 
 // HandleOverview returns the formatted overview or an error
-func HandleOverview(req *engine.OverviewRequest) (string, error) {
+func HandleOverview(req *engine.OverviewRequest) (output string, err error) {
 	input, err := archive.OpenInput(req.ArchiveName)
 	if err != nil {
 		return "", fmt.Errorf("Error while processing input: %w", err)
 	}
 	defer func() {
-		if err := input.Close(); err != nil {
-			fmt.Printf("Error in HandleOverview: %s\n", err)
+		if closeErr := input.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("cleaning up input: %w", closeErr))
 		}
 	}()
 
@@ -55,7 +56,7 @@ func HandleOverview(req *engine.OverviewRequest) (string, error) {
 		maxResults = -1
 	}
 
-	output := overviewOutput(
+	output = overviewOutput(
 		input.Root, fileNames, stats, workerThreadNum, seconds, maxResults)
 	failed := 0
 	for _, file := range stats {

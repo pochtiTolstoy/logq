@@ -25,7 +25,7 @@ type evidence struct {
 	cppengine.Match
 }
 
-func Run(args []string) (string, error) {
+func Run(args []string) (output string, err error) {
 	flags := flag.NewFlagSet("diagnose", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	config := flags.String("config", "", "diagnostic profile")
@@ -49,7 +49,11 @@ func Run(args []string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("opening input: %w", err)
 	}
-	defer input.Close()
+	defer func() {
+		if closeErr := input.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("cleaning up input: %w", closeErr))
+		}
+	}()
 
 	files := make(map[string]string, len(input.Files))
 	for _, path := range input.Files {

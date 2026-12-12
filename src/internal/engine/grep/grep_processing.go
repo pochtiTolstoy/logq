@@ -1,6 +1,7 @@
 package grep
 
 import (
+	"errors"
 	"fmt"
 	"logq/src/cppengine"
 	"logq/src/internal/archive"
@@ -11,14 +12,14 @@ import (
 	"time"
 )
 
-func HandleGrep(req *engine.GrepRequest) (string, error) {
+func HandleGrep(req *engine.GrepRequest) (output string, err error) {
 	input, err := archive.OpenInput(req.ArchiveName)
 	if err != nil {
 		return "", fmt.Errorf("Error while processing input: %w", err)
 	}
 	defer func() {
-		if err := input.Close(); err != nil {
-			fmt.Printf("Error in HandleGrep: %s\n", err)
+		if closeErr := input.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("cleaning up input: %w", closeErr))
 		}
 	}()
 
@@ -43,7 +44,7 @@ func HandleGrep(req *engine.GrepRequest) (string, error) {
 		return "", fmt.Errorf("Error in HandleGrep: %w", err)
 	}
 
-	output := PrepareGrepOutput(req, input.Root, paths, &res, seconds)
+	output = PrepareGrepOutput(req, input.Root, paths, &res, seconds)
 	failed := 0
 	for _, file := range res.Files {
 		if file.Status != cppengine.FileOK {
