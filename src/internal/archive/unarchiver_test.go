@@ -84,7 +84,7 @@ func Test_UnpackArchive_Err_NoArchive(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestUnpackArchiveUsesPrivateModes(t *testing.T) {
+func TestUnpackArchiveUsesPrivateModesAndReturnsEachFileOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.tar.gz")
 	file, err := os.Create(path)
 	require.NoError(t, err)
@@ -93,6 +93,7 @@ func TestUnpackArchiveUsesPrivateModes(t *testing.T) {
 	require.NoError(t, tw.WriteHeader(&tar.Header{Name: "logs/", Typeflag: tar.TypeDir, Mode: 0555}))
 	for _, entry := range []struct{ name, content string }{
 		{"logs/job.log", "first\n"},
+		{"./logs/job.log", "second\n"},
 	} {
 		require.NoError(t, tw.WriteHeader(&tar.Header{
 			Name: entry.name, Typeflag: tar.TypeReg, Mode: 0444, Size: int64(len(entry.content)),
@@ -110,7 +111,7 @@ func TestUnpackArchiveUsesPrivateModes(t *testing.T) {
 	require.Equal(t, []string{filepath.Join(root, "logs", "job.log")}, files)
 	content, err := os.ReadFile(files[0])
 	require.NoError(t, err)
-	require.Equal(t, "first\n", string(content))
+	require.Equal(t, "second\n", string(content))
 }
 
 func TestProcessTarHeaderRejectsNonLocalNames(t *testing.T) {
