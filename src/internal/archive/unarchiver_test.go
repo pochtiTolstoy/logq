@@ -2,6 +2,7 @@ package archive
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"fmt"
 	"io"
@@ -82,6 +83,37 @@ func Test_UnpackArchive_Err_NoArchive(t *testing.T) {
 	}
 	_, _, err = UnpackArchive(archivePath)
 	require.Error(t, err)
+}
+
+func TestUnpackArchiveCleansUpAfterCorruption(t *testing.T) {
+	tempDir := t.TempDir()
+	t.Setenv("TMPDIR", tempDir)
+	input := makeTarGz(t, map[string]int{"job.log": 4})
+	data, err := os.ReadFile(input)
+	require.NoError(t, err)
+	zr, err := gzip.NewReader(bytes.NewReader(data))
+	require.NoError(t, err)
+	tarData, err := io.ReadAll(zr)
+	require.NoError(t, err)
+	require.NoError(t, zr.Close())
+	var truncated bytes.Buffer
+	zw := gzip.NewWriter(&truncated)
+	_, err = zw.Write(tarData[:514])
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	data[len(data)-8] ^= 1
+
+	archives := map[string][]byte{"bad gzip checksum": data, "truncated tar entry": truncated.Bytes()}
+	for name, content := range archives {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(input, content, 0600))
+			_, _, err := UnpackArchive(input)
+			require.Error(t, err)
+			leftovers, err := filepath.Glob(filepath.Join(tempDir, DestPath+"*"))
+			require.NoError(t, err)
+			require.Empty(t, leftovers)
+		})
+	}
 }
 
 func TestUnpackArchiveUsesPrivateModesAndReturnsEachFileOnce(t *testing.T) {
