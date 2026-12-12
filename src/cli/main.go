@@ -51,6 +51,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	if err != nil {
+		if output != "" {
+			fmt.Fprintln(stdout, output)
+		}
 		return reportError(stderr, err, 1)
 	}
 	fmt.Fprintln(stdout, output)

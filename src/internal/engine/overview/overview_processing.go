@@ -55,8 +55,18 @@ func HandleOverview(req *engine.OverviewRequest) (string, error) {
 		maxResults = -1
 	}
 
-	return overviewOutput(
-		input.Root, fileNames, stats, workerThreadNum, seconds, maxResults), nil
+	output := overviewOutput(
+		input.Root, fileNames, stats, workerThreadNum, seconds, maxResults)
+	failed := 0
+	for _, file := range stats {
+		if file.Status != cppengine.FileOK {
+			failed++
+		}
+	}
+	if failed > 0 {
+		return output, fmt.Errorf("could not scan %d of %d log files", failed, len(fileNames))
+	}
+	return output, nil
 }
 
 func overviewOutput(rootDir string,

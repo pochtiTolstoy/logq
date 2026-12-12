@@ -43,7 +43,17 @@ func HandleGrep(req *engine.GrepRequest) (string, error) {
 		return "", fmt.Errorf("Error in HandleGrep: %w", err)
 	}
 
-	return PrepareGrepOutput(req, input.Root, paths, &res, seconds), nil
+	output := PrepareGrepOutput(req, input.Root, paths, &res, seconds)
+	failed := 0
+	for _, file := range res.Files {
+		if file.Status != cppengine.FileOK {
+			failed++
+		}
+	}
+	if failed > 0 {
+		return output, fmt.Errorf("could not scan %d of %d log files", failed, len(paths))
+	}
+	return output, nil
 }
 
 // TODO: Consider parallelizing this step
