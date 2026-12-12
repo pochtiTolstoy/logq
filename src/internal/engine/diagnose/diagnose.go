@@ -1,6 +1,7 @@
 package diagnose
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,6 +18,8 @@ import (
 const usage = "logq --diagnose --config PROFILE.yaml [--workers N] [--timings] INPUT"
 const candidateLimit = 128
 
+var ErrUsage = errors.New("usage")
+
 type evidence struct {
 	path string
 	cppengine.Match
@@ -32,10 +35,10 @@ func Run(args []string) (string, error) {
 		if err == flag.ErrHelp {
 			return usage + "\n", nil
 		}
-		return "", err
+		return "", fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 	if *config == "" || flags.NArg() != 1 || *workers == 0 || *workers > math.MaxUint32 {
-		return "", fmt.Errorf("usage: %s", usage)
+		return "", fmt.Errorf("%w: %s", ErrUsage, usage)
 	}
 
 	p, err := loadProfile(*config)

@@ -29,6 +29,8 @@ These commands use the sample archive included in the repository.
 
 All three commands accept a directory or a `.tar.gz` archive. Set the worker count with `--workers N` or `--workers=N`. The default comes from `GOMAXPROCS`. Use `--workers 1` for sequential processing.
 
+The exit status is `0` for a completed run, `1` for a processing error, and `2` for invalid command-line arguments. Errors go to stderr.
+
 ```sh
 ./build/logq --overview ./logs --all --workers=4
 ./build/logq --grep -n --workers 4 ERROR ./logs
