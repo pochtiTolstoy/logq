@@ -96,7 +96,7 @@ func overviewOutput(rootDir string,
 	}
 
 	//scanned n files
-	outputResB.WriteString(fmt.Sprintf("scanned %d %s, %s in %.1f s (%d %s)\n\n",
+	outputResB.WriteString(fmt.Sprintf("scanned %d %s, %s in %.1f s (%d %s requested)\n\n",
 		len(fileNames), fileWord, prepareSize(sizeInBytes), timeForScanningInSec, workerThreadsNum, threadWord))
 
 	fileResNumForOutput := min(maxFileResultsForOutput, len(results))
