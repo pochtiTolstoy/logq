@@ -83,20 +83,21 @@ func processTarHeader(destPath string,
 	}
 	targetPath := filepath.Join(destPath, header.Name)
 
+	// These are temporary copies for analysis, so use private, writable directories
 	if header.Typeflag == tar.TypeDir {
-		return nil, os.MkdirAll(targetPath, os.FileMode(header.Mode))
+		return nil, os.MkdirAll(targetPath, 0700)
 	}
-	if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0700); err != nil {
 		return nil, err
 	}
-	if err := writeTarFile(targetPath, tr, os.FileMode(header.Mode)); err != nil {
+	if err := writeTarFile(targetPath, tr); err != nil {
 		return nil, err
 	}
 	return &targetPath, nil
 }
 
-func writeTarFile(targetPath string, tr *tar.Reader, mode os.FileMode) error {
-	outFile, err := os.OpenFile(targetPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, mode)
+func writeTarFile(targetPath string, tr *tar.Reader) error {
+	outFile, err := os.OpenFile(targetPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
 	}
