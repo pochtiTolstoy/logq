@@ -30,6 +30,7 @@ can throw panic if temp dir creating went wrong
 */
 func UnpackArchive(archiveName string) (string, []string, error) {
 	filesNames := make([]string, 0, 4)
+	seen := make(map[string]bool)
 	file, err := os.Open(archiveName)
 	if err != nil {
 		return "", nil, err
@@ -64,8 +65,9 @@ func UnpackArchive(archiveName string) (string, []string, error) {
 			return "", nil, err
 		}
 
-		if targetPathRes != nil {
+		if targetPathRes != nil && !seen[*targetPathRes] {
 			filesNames = append(filesNames, *targetPathRes)
+			seen[*targetPathRes] = true
 		}
 	}
 
