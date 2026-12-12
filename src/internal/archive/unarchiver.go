@@ -75,36 +75,24 @@ func UnpackArchive(archiveName string) (string, []string, error) {
 func processTarHeader(destPath string,
 	header *tar.Header,
 	tr *tar.Reader) (*string, error) {
-	var err error
-	targetPath := filepath.Join(destPath, header.Name)
-	var targetPathRes *string
-
-	switch header.Typeflag {
-	case tar.TypeDir:
-		if validationRes := ValidatePath(targetPath); !validationRes {
-			return nil, ErrInvalidPath
-		}
-		if err = os.MkdirAll(targetPath, os.FileMode(header.Mode)); err != nil {
-			return nil, err
-		}
-	case tar.TypeReg:
-		if validationRes := ValidatePath(targetPath); !validationRes {
-			return nil, ErrInvalidPath
-		}
-		if err = os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
-			return nil, err
-		}
-
-		if err = writeTarFile(targetPath, tr, os.FileMode(header.Mode)); err != nil {
-			return nil, err
-		}
-
-		targetPathRes = &targetPath
-	default:
-		// Skip entries other than directories and regular files
+	if header.Typeflag != tar.TypeDir && header.Typeflag != tar.TypeReg {
+		return nil, nil
 	}
+	if !filepath.IsLocal(header.Name) || !ValidatePath(header.Name) {
+		return nil, ErrInvalidPath
+	}
+	targetPath := filepath.Join(destPath, header.Name)
 
-	return targetPathRes, nil
+	if header.Typeflag == tar.TypeDir {
+		return nil, os.MkdirAll(targetPath, os.FileMode(header.Mode))
+	}
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+		return nil, err
+	}
+	if err := writeTarFile(targetPath, tr, os.FileMode(header.Mode)); err != nil {
+		return nil, err
+	}
+	return &targetPath, nil
 }
 
 func writeTarFile(targetPath string, tr *tar.Reader, mode os.FileMode) error {

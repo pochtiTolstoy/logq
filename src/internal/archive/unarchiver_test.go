@@ -83,6 +83,12 @@ func Test_UnpackArchive_Err_NoArchive(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestProcessTarHeaderRejectsNonLocalNames(t *testing.T) {
+	header := &tar.Header{Name: "/", Typeflag: tar.TypeDir}
+	_, err := processTarHeader(t.TempDir(), header, nil)
+	require.ErrorIs(t, err, ErrInvalidPath)
+}
+
 const (
 	// Maximum number of lines written per Write call
 	maxLinesPerWrite = 1000
