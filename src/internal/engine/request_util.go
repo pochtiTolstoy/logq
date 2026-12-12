@@ -61,6 +61,9 @@ func parseWorkersFlag(args []string, index int) (uint32, int, error) {
 }
 
 func PrepareRequestForOverview(args []string) (*OverviewRequest, error) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return nil, errors.New("Overview requires INPUT before options")
+	}
 	var req OverviewRequest
 	req.ArchiveName = args[0]
 
