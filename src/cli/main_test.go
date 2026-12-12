@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -38,6 +39,30 @@ func TestRunReportsCommandErrors(t *testing.T) {
 			}
 			require.Empty(t, stdout.String())
 			require.Contains(t, stderr.String(), test.want)
+		})
+	}
+}
+
+func TestRunRetainsReportsWhenAFileFails(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "readable.log"), []byte("ERROR visible\n"), 0600))
+	blocked := filepath.Join(dir, "unreadable.log")
+	require.NoError(t, os.WriteFile(blocked, []byte("ERROR hidden\n"), 0000))
+	if file, err := os.Open(blocked); err == nil {
+		file.Close()
+		t.Skip("the current user can read files regardless of their mode")
+	}
+
+	for _, args := range [][]string{
+		{"logq", "--overview", dir, "--all"},
+		{"logq", "--grep", "-c", "ERROR", dir},
+	} {
+		t.Run(strings.TrimPrefix(args[1], "--"), func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			require.Equal(t, 1, run(args, &stdout, &stderr))
+			require.Contains(t, stdout.String(), "readable.log")
+			require.Contains(t, stdout.String(), "OPEN_ERROR")
+			require.Contains(t, stderr.String(), "could not scan 1 of 2 log files")
 		})
 	}
 }
