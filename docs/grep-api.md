@@ -41,7 +41,7 @@ Grep uses literal substring matching through `std::string_view::find`.
 ./build/logq --grep -n --max-matches 50 ERROR logs.tar.gz
 ```
 
-Options precede the pattern and the input directory or archive. Go splits the pattern at `|` into literal alternatives. Escaping a literal `|` in the CLI pattern is unsupported.
+Options precede the pattern and the input directory or archive. Use `--` before the pattern if either positional argument starts with `-`. Go splits the pattern at `|` into literal alternatives. Escaping a literal `|` in the CLI pattern is unsupported.
 
 Without `--max-matches`, the CLI uses the maximum `uint64` value. If text is truncated, the CLI prints a warning and reports the full matching-line count. Set the worker count with `--workers N` or `--workers=N`. The default is `runtime.GOMAXPROCS(0)`. Use `--workers 1` for a sequential run.
 

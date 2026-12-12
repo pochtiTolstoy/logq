@@ -5,7 +5,7 @@ func HandleHelp() string {
 
 Usage:
   logq --overview INPUT [--all] [--workers N]
-  logq --grep [-n] [-c] [--max-matches N] [--workers N] PATTERN INPUT
+  logq --grep [-n] [-c] [--max-matches N] [--workers N] [--] PATTERN INPUT
   logq --diagnose --config PROFILE.yaml [--workers N] [--timings] INPUT
   logq --help
 
@@ -17,7 +17,7 @@ Overview:
 
 Grep:
   Search for case-sensitive literal substrings. Use 'ERROR|WARN' to match either.
-  Put options before PATTERN and INPUT.
+  Put options before PATTERN and INPUT. Use -- before a literal starting with -.
   -n                Show line numbers for matches.
   -c                Count matching lines per file.
   --max-matches N   Limit output to N matching lines across all files (N >= 1).

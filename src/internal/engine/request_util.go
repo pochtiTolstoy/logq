@@ -136,58 +136,52 @@ const (
 )
 
 const (
-	PatternArgForMap = "match"
-	ArchiveArgForMap = "archive_name"
-	CntFlag          = "-c"
-	NFlag            = "-n"
-	MaxMatchesFlag   = "--max-matches"
+	CntFlag        = "-c"
+	NFlag          = "-n"
+	MaxMatchesFlag = "--max-matches"
 )
 
 func PrepareRequestForGrep(args []string) (*GrepRequest, error) {
-	var req GrepRequest
-	currArgI := 0
-	var err error
-
 	if len(args) > MaxArgsGrepAmount {
 		return nil, fmt.Errorf("Too many arguments, you can add at most %d args\n", MaxArgsGrepAmount)
 	}
-
-	//map for tracking args in slice
-	trackingMap := make(map[string]int, 2)
-
-	for currArgI < len(args) {
-		currArgI, err = processGrepArg(&req, args, currArgI, trackingMap)
+	if len(args) < 2 {
+		return nil, errors.New("Grep requires PATTERN and INPUT as the last arguments")
+	}
+	options := args[:len(args)-2]
+	pattern, input := args[len(args)-2], args[len(args)-1]
+	endOfOptions := len(options) > 0 && options[len(options)-1] == "--"
+	if endOfOptions {
+		options = options[:len(options)-1]
+	}
+	var req GrepRequest
+	for i := 0; i < len(options); {
+		next, err := processGrepOption(&req, options, i)
 		if err != nil {
 			return nil, fmt.Errorf("Error while preparing request for grep: %w", err)
 		}
+		i = next
 	}
 
-	if !req.PatternPrepared {
-		return nil, errors.New("Grep pattern is required")
-	}
-	if !req.ArchiveNamePrepared {
-		return nil, errors.New("Input path is required")
-	}
-	if trackingMap[PatternArgForMap] != len(args)-2 || trackingMap[ArchiveArgForMap] != len(args)-1 {
-		return nil, errors.New("Pattern and input path must be last arguments")
+	if !endOfOptions {
+		for _, operand := range []string{pattern, input} {
+			if operand != "-" && strings.HasPrefix(operand, "-") {
+				return nil, fmt.Errorf("Unexpected option %q where PATTERN and INPUT are required. Use -- before a literal that starts with -", operand)
+			}
+		}
 	}
 	if req.MaxMatchesPrepared && req.MaxMatchesFlag == 0 && !req.CountOnlyFlag {
 		return nil, errors.New("Argument for \"--max-matches\" must be positive without -c")
 	}
 
+	req.PatternPrepared = true
+	req.PatternStrings = processGrepPattern(pattern)
+	req.ArchiveNamePrepared = true
+	req.ArchiveName = input
 	return &req, nil
 }
 
-/*
-processing args
-it takes args slice, current index in args
-processes flag and take argument for flag in source slice
-return new index after processing
-*/
-func processGrepArg(req *GrepRequest, args []string, currI int, trackingMap map[string]int) (int, error) {
-	if len(args) <= currI {
-		return 0, errors.New("You can't pass index which is more than slice len")
-	}
+func processGrepOption(req *GrepRequest, args []string, currI int) (int, error) {
 	workers, next, err := parseWorkersFlag(args, currI)
 	if err != nil {
 		return 0, err
@@ -232,22 +226,7 @@ func processGrepArg(req *GrepRequest, args []string, currI int, trackingMap map[
 
 		return currI + 1, nil
 	default:
-		if req.ArchiveNamePrepared {
-			return 0, errors.New("Input path must be last argument")
-		}
-		if req.PatternPrepared {
-			trackingMap[ArchiveArgForMap] = currI
-			req.ArchiveNamePrepared = true
-			req.ArchiveName = args[currI]
-			return currI + 1, nil
-		}
-
-		//processing pattern
-		req.PatternPrepared = true
-		req.PatternStrings = processGrepPattern(args[currI])
-		trackingMap[PatternArgForMap] = currI
-
-		return currI + 1, nil
+		return 0, fmt.Errorf("Unknown grep option: %s", args[currI])
 	}
 }
 
