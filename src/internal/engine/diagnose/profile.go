@@ -2,6 +2,7 @@ package diagnose
 
 import (
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
@@ -41,6 +42,13 @@ func loadProfile(path string) (profile, error) {
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&p); err != nil {
 		return profile{}, err
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		if err != nil {
+			return profile{}, err
+		}
+		return profile{}, fmt.Errorf("expected exactly one YAML profile")
 	}
 
 	if p.Name == "" || len(p.Rules) == 0 {
