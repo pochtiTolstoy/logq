@@ -28,6 +28,7 @@ func TestRunReportsCommandErrors(t *testing.T) {
 		{"unknown grep option", []string{"--grep", "--unknown", dir}, 2, "Unexpected option"},
 		{"unknown diagnose option", []string{"--diagnose", "--unknown"}, 2, "flag provided but not defined"},
 		{"grep literal after separator", []string{"--grep", "-c", "--", "--sample", dir}, 0, "1 line matches"},
+		{"overview worker count", []string{"--overview", dir, "--workers=4"}, 0, "(4 threads requested)"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
