@@ -19,6 +19,7 @@ func TestRunReportsCommandErrors(t *testing.T) {
 		want string
 	}{
 		{"missing command", nil, 2, "--help"},
+		{"missing overview input", []string{"--overview", "--all"}, 2, "requires INPUT"},
 		{"missing archive", []string{"--overview", input}, 1, "no such file"},
 		{"missing grep archive", []string{"--grep", "ERROR", input}, 1, "no such file"},
 		{"unknown diagnose option", []string{"--diagnose", "--unknown"}, 2, "flag provided but not defined"},
