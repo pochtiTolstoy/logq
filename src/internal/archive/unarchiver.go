@@ -19,15 +19,7 @@ var (
 	ErrInvalidPath = errors.New("Invalid path")
 )
 
-/*
-first string - temp dir
-
-second []string - paths to all files in archive
-
-third error - error while executing unpacking
-
-can throw panic if temp dir creating went wrong
-*/
+// UnpackArchive extracts regular files into a temporary directory owned by the caller
 func UnpackArchive(archiveName string) (string, []string, error) {
 	filesNames := make([]string, 0, 4)
 	seen := make(map[string]bool)
@@ -45,11 +37,16 @@ func UnpackArchive(archiveName string) (string, []string, error) {
 
 	tr := tar.NewReader(gzr)
 
-	//creating temp dir
 	tempDir, err := os.MkdirTemp("", DestPath)
 	if err != nil {
 		return "", nil, err
 	}
+	complete := false
+	defer func() {
+		if !complete {
+			os.RemoveAll(tempDir)
+		}
+	}()
 
 	for {
 		header, err := tr.Next()
@@ -71,6 +68,11 @@ func UnpackArchive(archiveName string) (string, []string, error) {
 		}
 	}
 
+	// The tar reader may reach its end marker before gzip validates the checksum
+	if _, err := io.Copy(io.Discard, gzr); err != nil {
+		return "", nil, err
+	}
+	complete = true
 	return tempDir, filesNames, nil
 }
 
@@ -103,21 +105,6 @@ func writeTarFile(targetPath string, tr *tar.Reader) error {
 	if err != nil {
 		return err
 	}
-	defer outFile.Close()
-
-	buffer := make([]byte, BufferSizeInBytes)
-	for {
-		nIn, err := tr.Read(buffer)
-		if nIn > 0 {
-			if _, err := outFile.Write(buffer[:nIn]); err != nil {
-				return err
-			}
-		} else if err != nil && err != io.EOF {
-			return err
-		} else if err == io.EOF {
-			break
-		}
-	}
-
-	return nil
+	_, err = io.CopyBuffer(outFile, tr, make([]byte, BufferSizeInBytes))
+	return errors.Join(err, outFile.Close())
 }
