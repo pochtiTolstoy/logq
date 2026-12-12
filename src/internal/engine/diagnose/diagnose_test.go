@@ -70,3 +70,26 @@ func TestDiagnoseReportsIncompleteCandidates(t *testing.T) {
 	require.Zero(t, match.LineNumber)
 	require.True(t, incomplete)
 }
+
+func TestLoadProfileRejectsAdditionalYAMLDocuments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profile.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`
+profile: sample-ci
+sources:
+  build: job.log
+signals:
+  failure:
+    source: build
+    contains_all: [ERROR]
+rules:
+  - id: failure
+    require: [failure]
+    stage: Build
+    summary: Build stopped
+---
+profile: another-profile
+`), 0600))
+
+	_, err := loadProfile(path)
+	require.ErrorContains(t, err, "expected exactly one YAML profile")
+}
